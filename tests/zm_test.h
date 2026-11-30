@@ -161,6 +161,9 @@ static void eff_randk(float *u);                      /* random box/tag knobs wi
 static void eff_line(const float *u, double *line_db, double *rpd);  /* the line's level, rows a dB */
 static const char *EFF_NAME;
 static const char *EFF_PREVIEW_DIR;
+#ifndef EFF_CPB                                       /* history columns a beat (ZM_COL) */
+#define EFF_CPB 32u
+#endif
 #ifndef EFF_NK
 #define EFF_NK 8                                      /* knobs in the manifest */
 #endif
@@ -302,7 +305,7 @@ static void zmt_run(const float *udef)
         }
     }
     printf("120 BPM: %u columns, %u posts in 4 s\n", z->head - head, zm_t_posts - posts);
-    CHECK(z->head - head >= 255u && z->head - head <= 257u, "columns in 4 s at 120 BPM: %u, want 256", z->head - head);
+    CHECK(z->head - head >= 8u * EFF_CPB - 1u && z->head - head <= 8u * EFF_CPB + 1u, "columns in 4 s at 120 BPM: %u, want %u", z->head - head, 8u * EFF_CPB);
     CHECK(zm_t_posts - posts >= 56u && zm_t_posts - posts <= 60u, "posts in 4 s: %u, want 56..60", zm_t_posts - posts);
 
     /* ---- 300 BPM from the MIDISTOMP transport block: 160 columns a second, still 15 posts ---- */
@@ -311,7 +314,7 @@ static void zmt_run(const float *udef)
     head = z->head; posts = zm_t_posts;
     run_blocks(udef, 5512 * 4, 0.5f);
     printf("300 BPM: %u columns, %u posts in 4 s\n", z->head - head, zm_t_posts - posts);
-    CHECK(z->head - head >= 639u && z->head - head <= 641u, "columns in 4 s at 300 BPM: %u, want 640", z->head - head);
+    CHECK(z->head - head >= 20u * EFF_CPB - 1u && z->head - head <= 20u * EFF_CPB + 1u, "columns in 4 s at 300 BPM: %u, want %u", z->head - head, 20u * EFF_CPB);
     CHECK(zm_t_posts - posts <= 60u, "posts in 4 s at 300 BPM: %u", zm_t_posts - posts);
     CHECK(frame_matches(udef, 0), "300 BPM frame differs");
     zt_host[0] = 0u;
