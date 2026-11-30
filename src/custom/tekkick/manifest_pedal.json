@@ -1,0 +1,71 @@
+{
+  "effect_name": "TekKick",
+  "comment": "TekKick - a tekno / tribe kick processor: two-stage drive with EQ between and a clean mono sub, punch, knock, click, a hit-triggered decay gate and a ducked rumble. Mono wet ((L+R)/2 to both sides), stereo dry. Mix = DJ crossfade.",
+  "gid": 8,
+  "gid_comment": "0x08 = Delay category -> Fx_DLY_. Grouped under DLY with the rest of the pack.",
+  "fxid": 504,
+  "fxid_comment": "480 DualShft, 481 LOUDER, 485 DubSiren, 486 Choral, 487 WaveFold, 488 EuGate, 489 S.GN_L, 490 Scrub, 491 DirtBox, 492 Washout, 493 Breather, 494 Takeoff, 495 GRDELAY, 496 Sweep, 497 Looper, 501 Gooey, 502 DJFilter, 503 KickKill, 504 TekKick (this pack); probes 498-500. Check against the stock list (tools/effects_db.json) when it is available.",
+  "fxid_version": "1.00",
+  "flags_byte": 1,
+  "params": [
+    {
+      "name": "Drive",
+      "max": 100,
+      "default": 40,
+      "comment": "0 = OFF (clean). 1..100: two soft-clip stages with a 150 Hz cut between, input gain 1.5x .. 48x; the second stage is biased (even harmonics). The lows under 90 Hz are swapped for the clean sub. Default 40."
+    },
+    {
+      "name": "Punch",
+      "max": 100,
+      "default": 30,
+      "comment": "0 = OFF. Attack boost after the drive from a transient detector (fast / slow envelope), up to 4x (+12 dB) on the first ~30 ms of each hit. Default 30."
+    },
+    {
+      "name": "Boom",
+      "max": 100,
+      "default": 30,
+      "comment": "Clean sub below ~90 Hz (one-pole low-pass of the input), +0 .. +12 dB. Default 30."
+    },
+    {
+      "name": "Tok",
+      "max": 100,
+      "default": 30,
+      "comment": "Knock: 350 Hz band-pass (Q 1.5) added before the drive, +0 .. +12 dB. Default 30."
+    },
+    {
+      "name": "Click",
+      "max": 100,
+      "default": 20,
+      "comment": "Beater click: a 2.5 kHz one-pole high-pass added after the drive, up to 4x. Default 20."
+    },
+    {
+      "name": "Decay",
+      "max": 100,
+      "default": 0,
+      "comment": "0 = OFF. 1..100: a gate opened by each hit, time constant 20 ms .. 800 ms (stays full for ~1.1 tau, then fades), so the tail ends before the next kick. Default OFF."
+    },
+    {
+      "name": "Rumble",
+      "max": 100,
+      "default": 0,
+      "comment": "0 = OFF (no reverb work). 1..100: rumble level. The kick through a 120 Hz high-pass, a ~2 s dark reverb, two 200 Hz low-passes, ducked under each hit (150 ms release), soft-clipped. Default OFF."
+    },
+    {
+      "name": "Level",
+      "max": 100,
+      "default": 50,
+      "comment": "Wet output level, 0 .. 2x. 50 = 1x."
+    },
+    {
+      "name": "Mix",
+      "max": 100,
+      "default": 100,
+      "comment": "Dry/wet crossfade, DJ style: dry full up to 50, wet full from 50, both full at 50. Default 100."
+    }
+  ],
+  "audio_func_name": "Fx_DLY_TekKick",
+  "audio_nop": false,
+  "audio_nop_comment": "Set true for a UI-only smoke build before trusting the DSP.",
+  "dsp_cost": 40.0,
+  "dsp_cost_comment": "Estimate, not measured: one mono path, about 90 cycles a sample with Drive and Rumble on and Mix < 100 (720 a block), plus the detector, knob, rumble step (~120) and seal work: about 1,100 cycles = 23 by cycles / 75 + 25 % (docs/STEREO.md). Declared 40 because the audio code is 7 KB (KickKill 3.7 KB) and the 2026-11-23 bench measured most pack effects 1.2 to 2.7x over their estimates. Footswitch off: no work. 1% LOAD = 544 cycles. Re-measure on the pedal (scripts/dsp_bench.py or SYSTEM > LOAD)."
+}

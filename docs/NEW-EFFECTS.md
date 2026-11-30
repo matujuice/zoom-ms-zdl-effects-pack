@@ -106,6 +106,21 @@ filter. This one is the static filter you ride by hand, CC or Perform: the v2.0 
   Both sound bit-exact like the old DJFilter (Slope 24, Glide 0; Kill alone). Saved patches with the
   old DJFilter need re-setting: its knobs moved.
 
+## TEKKICK: tekno / tribe kick processor
+
+- Built 2026-11-30 (Luca: "a dedicated effect for processing tekno/tribe kicks"). fxid 504, gid 8, 9 knobs:
+  Drive, Punch, Boom, Tok, Click, Decay, Rumble, Level, Mix. ZDL 16,726 B (audio code 7,168 B).
+- Research: tribe kicks are a 909 / TR-8 (or MC-505, Electribe) driven hard, often into a mixer; the
+  hardware named most is the Sherman Filterbank, then the OTO Biscuit and SPL Charisma; in the DAW
+  Fruity Blood Overdrive, CamelCrusher, OTT and Decapitator. The recipe: distort, EQ, resample, repeat;
+  clean mono sub; tail ends before the next hit; reverb rumble ducked under the kick.
+- Ideas taken from plugins: mono wet and techno rumble (KFXT-41), Punch / clip / sub (KNOCK), click
+  and hit threshold (Sasquatch), the rumble chain (Rumble-style: high-pass, reverb, low-pass, duck).
+- No Tune knob (Luca tunes kicks on the drum machine): Boom is a plain clean sub.
+- Rumble runs once per 8-sample block (5.5 kHz) and is interpolated back; OFF does no reverb work.
+- **Cost:** declared 40 (estimate, not measured; see the manifest). Re-measure with SYSTEM > LOAD.
+- Tests: tests/tekkick_arena.c, tests/tekkick_sound.c (synthetic 182 BPM kick). Not pedal-tested.
+
 ## WASH: dedicated washout
 
 Not a GRDELAY engine: its own effect, built to do one thing well and stay cheap. It
