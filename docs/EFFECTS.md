@@ -267,19 +267,19 @@ A steep 24 dB/oct low cut that removes kick and bass, the classic "kill the low 
 <img src="../graphics/tekkick.png" width="320" alt="TekKick on the pedal screen">
 Mono wet ((L+R)/2 to both sides; a kick belongs in the middle), stereo dry.
 
-A kick processor for tekno / tribe, built on what tribe producers do by hand: drive the 909 hard, EQ, drive again, keep the sub clean and mono, make the tail end before the next hit, and fill the gap with a ducked rumble. One effect instead of a chain. A transient detector (fast against slow envelope) finds each hit, so Punch, Decay and the rumble duck follow the kick by themselves, at any tempo. Tune the kick on the drum machine; TekKick shapes it. Drive, Decay and Rumble at 0 do no work, and the footswitch off passes the input untouched and costs nothing.
+A kick processor for tekno / tribe, built on what tribe producers do by hand: drive the 909 hard, EQ, drive again, keep the sub clean and mono, and make the tail end before the next hit. One effect instead of a chain, with six drive circuits on the Type knob, after the saturation menus of the usual plugins (Saturn, Decapitator, Trash). A transient detector (fast against slow envelope) finds each hit, so Punch and Decay follow the kick by themselves, at any tempo. Tune the kick on the drum machine; TekKick shapes it. Drive and Decay at 0 do no work, and the footswitch off passes the input untouched and costs nothing.
 
-The cover is a live meter drawn by the effect itself: one beat of the output level, a scope that restarts on each kick (one column = 1/128 beat; top row +9.5 dB, 1.5 rows a dB, bottom about -22 dB), so one kick stands still across the screen. You see its attack at the left, how long its tail rings (with Decay OFF it reaches the right edge; with Decay the gap opens), the rumble filling the gap and ducking under the hit, and too much Drive as a flat wall. The beat width follows the MIDI clock when it runs, else the tap or patch tempo, and costs nothing while the cover is off screen. It works on any MS-70CDR on firmware 2.10, stock included, and on the MS-50G firmware 3.10 (`src/custom/common/zdl_meter.h`); on other firmware the cover stays static.
+The cover is a live meter drawn by the effect itself: one beat of the output level, a scope that restarts on each kick (one column = 1/128 beat; top row +9.5 dB, 1.5 rows a dB, bottom about -22 dB), so one kick stands still across the screen. You see its attack at the left, how long its tail rings (with Decay OFF it reaches the right edge; with Decay the gap opens), and too much Drive as a flat wall. The beat width follows the MIDI clock when it runs, else the tap or patch tempo, and costs nothing while the cover is off screen. It works on any MS-70CDR on firmware 2.10, stock included, and on the MS-50G firmware 3.10 (`src/custom/common/zdl_meter.h`); on other firmware the cover stays static.
 
 | Knob | Range | What it does |
 |---|---|---|
-| Drive | OFF, 1..100 | Two soft-clip stages with a 150 Hz cut between (the "distort, EQ, distort" chain), the second one biased for even harmonics. The lows under 90 Hz are swapped for the clean sub, so the drive never muddies the boom. Default 40. |
+| Drive | OFF, 1..100 | Two drive stages with a 150 Hz cut between (the "distort, EQ, distort" chain), after a 7 kHz low-pass that keeps the fizz down. The lows under 90 Hz are swapped for the clean sub, so the drive never muddies the boom. Default 40. |
+| Type | TAPE, TUBE, CLIP, FOLD, FUZZ, BIT | The drive circuit. TAPE: gentle and dark (3 kHz low-pass first). TUBE: soft clip, the second stage biased for even harmonics (the classic). CLIP: hard clip, bright and square. FOLD: a wavefolder, metallic. FUZZ: half-rectified, an octave-up rasp. BIT: 9 levels at 11 kHz, crushed. Each one is trimmed to about the same level. Default TUBE. |
 | Punch | OFF, 1..100 | Attack boost from the transient detector, up to +12 dB on the first ~30 ms of each hit. Default 30. |
-| Boom | 0..100 | Clean sub below ~90 Hz, +0..+12 dB. Default 30. |
+| Boom | 0..100 | Clean sub below ~110 Hz (12 dB an octave, so little knock leaks in), +0..+12 dB. Default 30. |
 | Tok | 0..100 | Knock: a 350 Hz band (Q 1.5) boosted before the drive, +0..+12 dB. Default 30. |
 | Click | 0..100 | Beater click: highs above ~2.5 kHz after the drive, up to 4x. Default 20. |
 | Decay | OFF, 1..100 | A gate opened by each hit, 20..800 ms: the tail ends before the next kick. Default OFF. |
-| Rumble | OFF, 1..100 | The kick through a dark ~2 s reverb, low-passed at 200 Hz and ducked under each hit (150 ms release): the rolling low end between kicks. Default OFF. |
 | Level | 0..100 | Wet level, 0..2x; 50 = 1x. A soft clip keeps the output under 1.5x Level. Default 50. |
 | Mix | 0..100 | Dry/wet crossfade, DJ style. Default 100. |
 
