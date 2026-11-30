@@ -572,6 +572,8 @@ def meter_geometry(folder, knobs):
         top, gain, ceil = 16, knobs[0], knobs[1]
         by = (top + 64) // 2
         return by, [(f"CEIL {(ceil - 60) / 10:.1f}", 126, by - 2), (f"GAIN {gain / 10:+.1f}", 126, 62)]
+    if folder == "tekkick":                   # no box, no tags: the whole meter is the output history
+        return len(meter_title(folder)), []
     top, thr = 17, knobs[0]
     by = (top + 64) // 2
     return by, [(f"THRSH {(thr - 400) / 10:.1f}", 126, by - 2)]

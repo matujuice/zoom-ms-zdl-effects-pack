@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / "src" / "airwindows" / "common"))
 
 from linker import LinkerConfig, link, params_from_manifest  # noqa: E402
 from manifest_params import write_param_header  # noqa: E402
-from custom_covers import make_cover  # noqa: E402
+from custom_covers import meter_layout  # noqa: E402
 
 def _find_ti_root() -> Path:
     """Locate the TI C6000 compiler folder (Windows or macOS)."""
@@ -66,6 +66,9 @@ CFLAGS = [
 def main() -> None:
     manifest = json.loads((HERE / "manifest_pedal.json").read_text(encoding="utf-8"))
     write_param_header(manifest, HERE / "tekkick_params.h", "TEKKICK")
+    # the live meter cover (frames A and B, the title); the layout header gives ZM_TOP / ZM_CAP
+    cover, layout_h = meter_layout(HERE.name, manifest)
+    (HERE / "tekkick_layout.h").write_text(layout_h)
 
     src_c = HERE / "tekkick.c"
     out_dir = ROOT / "dist"
@@ -100,12 +103,12 @@ def main() -> None:
     cfg = LinkerConfig(
         materialize_init=True,
         effect_name=effect_name,
-        screen_image=make_cover(effect_name, [p["name"] for p in manifest["params"]]),
+        screen_image=cover,
         audio_func_name=audio_func,
         gid=manifest["gid"],
         fxid=manifest["fxid"],
         params=params_from_manifest(manifest["params"]),
-        knob_positions=[(2, 14, 46), (3, 55, 46), (4, 96, 46)],
+        knob_positions=[(0, 0, 0)] * 3,   # no value boxes: the meter takes the whole cover
         obj_path=obj,
         output_path=out_zdl,
         fxid_version=manifest.get("fxid_version", "1.00").encode("ascii"),

@@ -43,6 +43,25 @@
 #include <stdint.h>
 #include "../common/zarena.h"
 
+/* ---- the cover: one beat of the output level, a scope that restarts on each hit (zdl_meter.h) ---- */
+#ifndef TEKKICK_AUDIO_FUNC
+#define TEKKICK_AUDIO_FUNC Fx_DLY_TekKick
+#endif
+#ifndef ZM_PIC
+#define TK_PIC_X(f) _##f##_Pic
+#define TK_PIC_(f) TK_PIC_X(f)
+extern unsigned char TK_PIC_(TEKKICK_AUDIO_FUNC)[];       /* the cover data; the linker resolves it */
+#define ZM_PIC TK_PIC_(TEKKICK_AUDIO_FUNC)
+#endif
+#define ZM_COL 3.86999243e-4f              /* 128 columns a beat: one beat across the screen */
+#define ZM_BASE(z) 128u                    /* the frame shows lv[128..255]: a copy of lv[0..127] */
+#define ZM_SNAP(z) { unsigned int i_; for (i_ = 0u; i_ < 128u; i_++) (z)->lv[128u + i_] = (z)->lv[i_]; }
+#include "tekkick_layout.h"                /* ZM_TOP / ZM_CAP, from build.py */
+#include "../common/zdl_meter.h"
+/* fixed scale: the top row is +9.5 dB (the loudest output, 1.5 x Level 2x), 1.5 rows a dB (bottom ~-22 dB) */
+#define TK_RPD    1.5f
+#define TK_LINE   (9.5f - (float)(ZM_MID - ZM_TOP) / TK_RPD)
+
 #ifdef __TI_COMPILER_VERSION__
 #define TK_DO_PRAGMA(x) _Pragma(#x)
 #define TK_EXPAND_PRAGMA(x) TK_DO_PRAGMA(x)
@@ -55,7 +74,7 @@
 #define TK_BLOCK_LOOP()
 #endif
 
-#define TK_MAGIC  0x544B3031u               /* "TK01": change when TkState changes */
+#define TK_MAGIC  0x544B3033u               /* "TK03": change when TkState changes */
 #define TK_FADE   0.0625f                   /* on/off ramp per block: 128 samples  */
 #define TK_NRV    892                       /* rumble delay lines: 167+193+211+239 combs, 53+29 all-passes */
 
@@ -63,6 +82,7 @@ typedef struct {
     unsigned int magic;
     unsigned int act;      /* 1: the wet path ran last block (its filters are live)  */
     unsigned int arm;      /* detector armed for the next hit                       */
+    unsigned int tc;       /* cover: the next column (0..127) of the beat           */
     unsigned int cnt;      /* blocks since the last hit (stops at 100000)           */
     unsigned int ron;      /* 1: the rumble ran last block                          */
     unsigned int ci[6];    /* rumble delay positions                                */
@@ -73,10 +93,13 @@ typedef struct {
     float sub, dl, dh, t1, t2, cl;                 /* sub, stage EQ, out HP, Tok, Click */
     float ef, es, gp, ag, gt, dk, rg;              /* detector, punch, gate, duck   */
     float rh, ra, rp, rc, r1, r2, cf[4];           /* rumble: HP, block sum, in/out, LPs, comb damping */
-    unsigned int seal[ZA_NSEAL(63)]; /* every word above, bits 30, 29 between blocks (zarena.h) */
+    ZmState zm;            /* the cover meter                                       */
+    unsigned int seal[ZA_NSEAL(64 + sizeof(ZmState) / 4)]; /* bits 30, 29 of the words above, between blocks (zarena.h) */
     float rv[TK_NRV];      /* rumble delay lines: audio range, not sealed            */
 } TkState;
 ZA_CHECK(TkState);
+/* sealed words: all before zm.lv[]; the meter history is under 0x2000 (ZM_NOLV), so already safe */
+#define TK_HDR ((int)(offsetof(TkState, zm.lv) >> 2))
 
 /* knobs arrive as (screen value) / 100; convert back like the rest of the pack */
 TK_ALWAYS_INLINE(tk_ui)
@@ -193,13 +216,33 @@ static inline void tk_rumble(TkState *s)
 #undef TK_COMB
 #undef TK_AP
 
+/* once per on-screen block, after the audio: the loudest output sample into column tc (a hit
+ * restarts at column 0, else it wraps once a beat, so the picture stands still), the fixed scale
+ * once per screen visit, the next slice of the frame. head only counts columns. */
+TK_ALWAYS_INLINE(tk_meter)
+static inline void tk_meter(TkState *s, const float *buf)
+{
+    ZmState *z = &s->zm;
+    float m = z->lvl;
+    int i;
+    for (i = 0; i < 16; i++) { const float a = (buf[i] < 0.0f) ? -buf[i] : buf[i]; m = (a > m) ? a : m; }
+    z->lvl = m;
+    if (s->cnt == 0u) { s->tc = 0u; z->phase = 0.0f; }
+    if (zm_column(z)) {
+        const unsigned int lv = zm_level(z->lvl);
+        if (z->live || lv < ZM_NOLV) z->dirty = 1u;                /* as zm_push */
+        z->lv[s->tc] = (unsigned short)lv;
+        z->head++; s->tc = (s->tc + 1u) & 127u;
+        z->live = (lv < ZM_NOLV) ? 128u : z->live - (z->live != 0u);
+        z->lvl *= 0.9f;                    /* peak hold, -0.9 dB a column: a column is shorter than one sub cycle */
+    }
+    if (z->key == ZM_NONE && z->pos >= ZM_RAW) { zm_scale(z, TK_LINE, TK_RPD); z->key = 0u; z->dirty = 1u; }
+    zm_frame(z);
+}
+
 #ifndef TEKKICK_HOST_TEST
 
 #include "tekkick_params.h"
-
-#ifndef TEKKICK_AUDIO_FUNC
-#define TEKKICK_AUDIO_FUNC Fx_DLY_TekKick
-#endif
 
 #define ZDL_PTR(type, word) ((type)(uintptr_t)(word))
 /* knob n (screen value in u[n]): reconverted only when its raw value moves */
@@ -220,6 +263,7 @@ void TEKKICK_AUDIO_FUNC(unsigned int *ctx)
     TkState *s;
     float e0, de;
     int on, i, ch = 0;
+    unsigned int zon;
 
     *magicDst = *magicSrc;                       /* preserve the magic shuttle */
 
@@ -237,11 +281,12 @@ void TEKKICK_AUDIO_FUNC(unsigned int *ctx)
     if (stateBase + sizeof(TkState) > end) return;
 
     s = (TkState *)stateBase;
-    za_unseal(s, ZA_HDR(TkState), s->seal);
+    za_unseal(s, TK_HDR, s->seal);
     if (s->magic != TK_MAGIC) {
         s->e = 0.0f; s->act = 0u; s->ron = 0u;
         for (i = 0; i < 9; i++) s->rk[i] = -1.0f;   /* no knob is -1: the first block works everything out */
         for (i = 0; i < TK_NRV; i++) s->rv[i] = 0.0f;   /* the last effect's leftovers out */
+        zm_init(&s->zm); s->zm.by = ZM_TOP; s->tc = 0u;        /* no box: the whole meter is the history */
         ZA_ZERO_SEAL(s);
         s->magic = TK_MAGIC;
     }
@@ -252,7 +297,8 @@ void TEKKICK_AUDIO_FUNC(unsigned int *ctx)
     if (ch) tk_knobs(s);
 
     on = (params[0] >= 0.5f);
-    if (!on && s->e <= 0.0f) { s->act = 0u; goto done; }    /* footswitch off: input untouched */
+    if (!on && s->e <= 0.0f) { s->act = 0u; goto done; }    /* footswitch off: input untouched, meter held */
+    zon = zm_begin(&s->zm, params);
     e0 = s->e;
     if (on) { s->e += TK_FADE; if (s->e > 1.0f) s->e = 1.0f; }
     else    { s->e -= TK_FADE; if (s->e < 0.0f) s->e = 0.0f; }
@@ -338,9 +384,10 @@ void TEKKICK_AUDIO_FUNC(unsigned int *ctx)
             s->ra = ra;
         }
     }
+    if (zon) tk_meter(s, buf);
     s->act = 1u;
 done:
-    za_seal(s, ZA_HDR(TkState), s->seal);        /* leave the arena safe (MIDISTOMP #60) */
+    za_seal(s, TK_HDR, s->seal);        /* leave the arena safe (MIDISTOMP #60) */
 }
 
 #endif /* TEKKICK_HOST_TEST */

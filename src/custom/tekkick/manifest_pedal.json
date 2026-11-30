@@ -67,5 +67,5 @@
   "audio_nop": false,
   "audio_nop_comment": "Set true for a UI-only smoke build before trusting the DSP.",
   "dsp_cost": 40.0,
-  "dsp_cost_comment": "Estimate, not measured: one mono path, about 90 cycles a sample with Drive and Rumble on and Mix < 100 (720 a block), plus the detector, knob, rumble step (~120) and seal work: about 1,100 cycles = 23 by cycles / 75 + 25 % (docs/STEREO.md). Declared 40 because the audio code is 7 KB (KickKill 3.7 KB) and the 2026-11-23 bench measured most pack effects 1.2 to 2.7x over their estimates. Footswitch off: no work. 1% LOAD = 544 cycles. Re-measure on the pedal (scripts/dsp_bench.py or SYSTEM > LOAD)."
+  "dsp_cost_comment": "Estimate, not measured: one mono path, about 90 cycles a sample with Drive and Rumble on and Mix < 100 (720 a block), plus the detector, knob, rumble step (~120) and seal work: about 1,100 cycles = 23 by cycles / 75 + 25 % (docs/STEREO.md). Declared 40 because the audio code is 7 KB (KickKill 3.7 KB) and the 2026-11-23 bench measured most pack effects 1.2 to 2.7x over their estimates. Footswitch off: no work. Cover meter: only while the cover is on screen (a 16-sample peak scan and 32 picture bytes a block). 1% LOAD = 544 cycles. Re-measure on the pedal (scripts/dsp_bench.py or SYSTEM > LOAD)."
 }

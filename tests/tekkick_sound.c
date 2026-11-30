@@ -5,6 +5,9 @@
 #include <string.h>
 #include <math.h>
 #include "stereo_entry.h"
+unsigned char _Fx_DLY_TekKick_Pic[4096];     /* the cover data (the meter stays off: ZM_FW_OK 0) */
+#define ZM_FW_OK() 0u
+#define ZM_POST() ((void)0)
 #include "../src/custom/tekkick/tekkick.c"
 
 static int fails = 0;

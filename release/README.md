@@ -243,6 +243,8 @@ Mono wet ((L+R)/2 to both sides; a kick belongs in the middle), stereo dry.
 
 A kick processor for tekno / tribe, built on what tribe producers do by hand: drive the 909 hard, EQ, drive again, keep the sub clean and mono, make the tail end before the next hit, and fill the gap with a ducked rumble. One effect instead of a chain. A transient detector (fast against slow envelope) finds each hit, so Punch, Decay and the rumble duck follow the kick by themselves, at any tempo. Tune the kick on the drum machine; TekKick shapes it. Drive, Decay and Rumble at 0 do no work, and the footswitch off passes the input untouched and costs nothing.
 
+The cover is a live meter drawn by the effect itself: one beat of the output level, a scope that restarts on each kick (one column = 1/128 beat; top row +9.5 dB, 1.5 rows a dB, bottom about -22 dB), so one kick stands still across the screen. You see its attack at the left, how long its tail rings (with Decay OFF it reaches the right edge; with Decay the gap opens), the rumble filling the gap and ducking under the hit, and too much Drive as a flat wall. The beat width follows the MIDI clock when it runs, else the tap or patch tempo, and costs nothing while the cover is off screen. It works on any MS-70CDR on firmware 2.10, stock included, and on the MS-50G firmware 3.10 (`src/custom/common/zdl_meter.h`); on other firmware the cover stays static.
+
 | Knob | Range | What it does |
 |---|---|---|
 | Drive | OFF, 1..100 | Two soft-clip stages with a 150 Hz cut between (the "distort, EQ, distort" chain), the second one biased for even harmonics. The lows under 90 Hz are swapped for the clean sub, so the drive never muddies the boom. Default 40. |

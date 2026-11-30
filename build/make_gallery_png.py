@@ -33,9 +33,9 @@ from lcd_render import save_png, sheet  # noqa: E402
 README_COVERS = ["WaveFold", "DualShft", "Choral", "EuGate", "DubSiren", "SGNL", "Scrub", "DirtBox", "Breather",
                  "GRDELAY", "Sweep", "LOUDER", "Gooey", "DJFilter", "KickKill", "TekKick", "Washout", "Takeoff", "GRDLOOP"]
 # effects whose gallery picture is a live still, not the stored cover: src/custom/<folder>/live_still.png
-# (128x64, 1 bit, black = ink). LOUDER / Gooey: the meter with a drum loop going in (custom_covers.meter_frame);
+# (128x64, 1 bit, black = ink). LOUDER / Gooey / TekKick: the meter with a drum loop going in (custom_covers.meter_frame);
 # GRDLOOP: the loop bar drawn on the cover by the MIDISTOMP firmware (zoom-ms-modding asm/looper/lbox.c).
-LIVE = {"LOUDER": "louder", "Gooey": "gooey", "GRDLOOP": "looper"}
+LIVE = {"LOUDER": "louder", "Gooey": "gooey", "TekKick": "tekkick", "GRDLOOP": "looper"}
 
 
 def gallery_pixels(name: str):

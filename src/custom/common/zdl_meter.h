@@ -45,7 +45,15 @@
 #define ZM_EMPTY   64u                      /* wave row of an empty column                   */
 #define ZM_TAGW    40u                      /* widest tag text, pixels                       */
 #define ZM_NONE    0xFFFFFFFFu
+#ifndef ZM_COL                              /* an effect may set its own (TekKick: 128 a beat) */
 #define ZM_COL     9.67498108e-5f           /* columns per 8-sample block per BPM: 32 a beat */
+#endif
+#ifndef ZM_BASE                             /* first history slot on screen (TekKick: its snapshot) */
+#define ZM_BASE(z) ((z)->head - 128u)
+#endif
+#ifndef ZM_SNAP                             /* at each frame start (TekKick: copy the scope) */
+#define ZM_SNAP(z)
+#endif
 #define ZM_MID     ((ZM_TOP + 64u) >> 1)    /* the line: first row under the box             */
 #define ZM_NOLV    0x1FFFu                  /* level of an empty column; levels stop at 2304, and
                                                * under 0x2000 lv[] reads as a tiny float (zarena.h) */
@@ -381,7 +389,7 @@ static inline void zm_frame(ZmState *z)
         if (!z->dirty || z->since < ZM_GAP) return;
         front = z->info[5];
         z->out = (unsigned char *)ZM_PIC + ((front == a) ? ZM_CAP : 0u);
-        z->pos = 0u; z->o = 0u; z->rn = 0u; z->rh = z->head - 128u;
+        z->pos = 0u; z->o = 0u; z->rn = 0u; ZM_SNAP(z) z->rh = ZM_BASE(z);
         z->dirty = 0u; z->since = 0u;
     }
     zm_render(z);
