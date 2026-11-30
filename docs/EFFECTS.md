@@ -283,6 +283,29 @@ The cover is a live meter drawn by the effect itself: one beat of the output lev
 | Level | 0..100 | Wet level, 0..2x; 50 = 1x. A soft clip keeps the output under 1.5x Level. Default 50. |
 | Mix | 0..100 | Dry/wet crossfade, DJ style. Default 100. |
 
+### KBShaper: the kick-bass volume shape
+
+<img src="../graphics/kbshaper.png" width="320" alt="KBShaper on the pedal screen">
+Stereo in and out (one gain on both sides).
+
+The classic kick-bass volume shape (like Kickstart or LFOTool): each kick starts one envelope that lets the kick through, cuts the volume down, then swells it back before the next kick, so the bass ducks under the kick and pumps. Put it on the bass, or on the whole loop. A hit detector (fast against slow envelope) starts the shape on each kick; offbeat hits in the first 60 % of a beat do not restart it. When no kick comes, the tempo runs it once a beat (the MIDI clock when it runs, else the tap or patch tempo), so it pumps a bass line on its own. Footswitch off passes the input untouched and costs nothing.
+
+The cover draws the shape: one beat of the volume envelope as a line (full volume at the top, silence at the bottom), with a dotted cursor running through it as the beat plays, over a 16th-note grid numbered 1 to 4. Turn a knob and the shape redraws. It works on any MS-70CDR on firmware 2.10, stock included, and on the MS-50G firmware 3.10 (`src/custom/common/zdl_meter.h`); on other firmware the cover stays static, and it costs nothing while the cover is off screen.
+
+| Knob | Range | What it does |
+|---|---|---|
+| Attack | 0..50 ms | Fade-in at each trigger (0.5 ms a step). 0 = the kick passes at full level at once. Default 0. |
+| Hold | 0..500 ms | Time at full level after the attack: the kick's body (5 ms a step). Default 80 ms. |
+| Cut | 1..200 ms | Fall from full to the floor (2 ms a step). Default 20 ms. |
+| Depth | 0..100 | How far the volume falls: 100 = silence, 0 = no cut. Default 100. |
+| Gap | 0..100 | Where the swell starts, in % of a beat after the trigger (never before the cut ends). Default 50. |
+| Rise | 0..100 | How long the swell back to full takes, in % of a beat (0 = a step). Default 30. |
+| Curve | 0..100 | Shape of the swell: 50 = a straight line, higher = slow start and fast end (more pump), lower = fast start. Default 70. |
+| Level | 0..100 | Wet level, 0..2x; 50 = 1x. Default 50. |
+| Mix | 0..100 | Dry/wet crossfade, DJ style. Default 100. |
+
+Try: the defaults on a bass for the classic sidechain pump; Depth 60 to keep some bass under the kick; Gap 30, Rise 60, Curve 20 for a fast, open swell; Attack 30 and a long Hold to soften a clicky bass.
+
 ### Washout: one knob that washes the track away
 
 <img src="../graphics/washout.png" width="320" alt="Washout on the pedal screen">

@@ -54,6 +54,9 @@
 #ifndef ZM_SNAP                             /* at each frame start (TekKick: copy the scope) */
 #define ZM_SNAP(z)
 #endif
+#ifndef ZM_WAVE                             /* a column's wave bits in row block p8 (KBShaper: a line) */
+#define ZM_WAVE(z, x, p8) zm_span(p8, (int)zm_row(z, (z)->lv[((z)->rh + (x)) & 255u]), 64)
+#endif
 #define ZM_MID     ((ZM_TOP + 64u) >> 1)    /* the line: first row under the box             */
 #define ZM_NOLV    0x1FFFu                  /* level of an empty column; levels stop at 2304, and
                                                * under 0x2000 lv[] reads as a tiny float (zarena.h) */
@@ -358,7 +361,7 @@ static inline void zm_render(ZmState *z)
         sh[k] = (sh[k] > 8) ? 8 : (sh[k] < -8 ? -8 : sh[k]);         /* text outside this block: shifts out */
     }
     for (; pos < end; pos++) {
-        unsigned int x = pos & 127u, b = boxm ^ zm_span(p8, (int)zm_row(z, z->lv[(z->rh + x) & 255u]), 64);
+        unsigned int x = pos & 127u, b = boxm ^ ZM_WAVE(z, x, p8);
         b |= ttl[x] & tm;
         for (k = 0u; k < 2u; k++) {
             const ZmTag *t = &z->tag[k];
