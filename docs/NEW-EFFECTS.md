@@ -121,6 +121,23 @@ filter. This one is the static filter you ride by hand, CC or Perform: the v2.0 
 - **Cost:** declared 40 (estimate, not measured; see the manifest). Re-measure with SYSTEM > LOAD.
 - Tests: tests/tekkick_arena.c, tests/tekkick_sound.c (synthetic 182 BPM kick). Not pedal-tested.
 
+## KBSHAPER: kick-bass volume shape
+
+- Built 2026-11-30 (Luca: "a kind of transient shaper that can do the classic kickbass envelope shaper
+  ... the screen would show the envelope shape. this envelope routes to the volume"). fxid 505, gid 8,
+  9 knobs: Attack, Hold, Cut, Depth, Gap, Rise, Curve, Level, Mix.
+- Luca's picks: its own effect; a triggered shape (Kickstart / LFOTool), not a follower; triggered by
+  hits, with the tempo (MIDI clock, tap or patch tempo) running it when no kicks come.
+- Times in ms (Attack, Hold, Cut), the swell in parts of a beat (Gap, Rise), so the pump follows the
+  tempo while the kick body stays the same length.
+- The envelope is computed once a block (8 samples) and the gain glides across the block: a step at a
+  trigger (a swell cut short) is ramped over 8 samples. Attack softens it further.
+- Cover: the meter in shape mode (ZM_SNAP override): one shape column redrawn a block after a change,
+  the cursor column inverted.
+- **Cost:** declared 10 (estimate, not measured; see the manifest). Re-measure with SYSTEM > LOAD.
+- Tests: tests/kbshaper_arena.c, tests/kbshaper_sound.c (kick + bass at 140 BPM), tests/kbshaper_meter.c.
+  Not pedal-tested.
+
 ## WASH: dedicated washout
 
 Not a GRDELAY engine: its own effect, built to do one thing well and stay cheap. It

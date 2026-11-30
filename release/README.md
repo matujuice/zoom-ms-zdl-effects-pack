@@ -2,7 +2,7 @@
 
 Eighteen free effects for Zoom MS pedals, made for synths and drum machines.
 
-WaveFold, DualShft, Choral, EuGate, DubSiren, S.GN_L, Scrub, DIRTBOX, Breather, GRDELAY, Sweep, LOUDER, DJFilter, KickKill, TekKick, Washout, Takeoff, Gooey and GRDLOOP. Free to use and share (MIT licence, see LICENSE).
+WaveFold, DualShft, Choral, EuGate, DubSiren, S.GN_L, Scrub, DIRTBOX, Breather, GRDELAY, Sweep, LOUDER, DJFilter, KickKill, TekKick, KBShaper, Washout, Takeoff, Gooey and GRDLOOP. Free to use and share (MIT licence, see LICENSE).
 
 Unofficial. Not affiliated with or endorsed by Zoom. Use at your own risk.
 Tested on a Zoom MS-60B running MS-50G firmware. The MS-70CDR, MS-50G and other MS pedals are untested, so reports are welcome.
@@ -256,6 +256,28 @@ The cover is a live meter drawn by the effect itself: one beat of the output lev
 | Rumble | OFF, 1..100 | The kick through a dark ~2 s reverb, low-passed at 200 Hz and ducked under each hit (150 ms release): the rolling low end between kicks. Default OFF. |
 | Level | 0..100 | Wet level, 0..2x; 50 = 1x. A soft clip keeps the output under 1.5x Level. Default 50. |
 | Mix | 0..100 | Dry/wet crossfade, DJ style. Default 100. |
+
+### KBShaper: the kick-bass volume shape
+
+Stereo in and out (one gain on both sides).
+
+The classic kick-bass volume shape (like Kickstart or LFOTool): each kick starts one envelope that lets the kick through, cuts the volume down, then swells it back before the next kick, so the bass ducks under the kick and pumps. Put it on the bass, or on the whole loop. A hit detector (fast against slow envelope) starts the shape on each kick; offbeat hits in the first 60 % of a beat do not restart it. When no kick comes, the tempo runs it once a beat (the MIDI clock when it runs, else the tap or patch tempo), so it pumps a bass line on its own. Footswitch off passes the input untouched and costs nothing.
+
+The cover draws the shape: one beat of the volume envelope, filled (full volume reaches the top), with a cursor line running through it as the beat plays. Turn a knob and the shape redraws. It works on any MS-70CDR on firmware 2.10, stock included, and on the MS-50G firmware 3.10 (`src/custom/common/zdl_meter.h`); on other firmware the cover stays static, and it costs nothing while the cover is off screen.
+
+| Knob | Range | What it does |
+|---|---|---|
+| Attack | 0..50 ms | Fade-in at each trigger (0.5 ms a step). 0 = the kick passes at full level at once. Default 0. |
+| Hold | 0..500 ms | Time at full level after the attack: the kick's body (5 ms a step). Default 80 ms. |
+| Cut | 1..200 ms | Fall from full to the floor (2 ms a step). Default 20 ms. |
+| Depth | 0..100 | How far the volume falls: 100 = silence, 0 = no cut. Default 100. |
+| Gap | 0..100 | Where the swell starts, in % of a beat after the trigger (never before the cut ends). Default 50. |
+| Rise | 0..100 | How long the swell back to full takes, in % of a beat (0 = a step). Default 30. |
+| Curve | 0..100 | Shape of the swell: 50 = a straight line, higher = slow start and fast end (more pump), lower = fast start. Default 70. |
+| Level | 0..100 | Wet level, 0..2x; 50 = 1x. Default 50. |
+| Mix | 0..100 | Dry/wet crossfade, DJ style. Default 100. |
+
+Try: the defaults on a bass for the classic sidechain pump; Depth 60 to keep some bass under the kick; Gap 30, Rise 60, Curve 20 for a fast, open swell; Attack 30 and a long Hold to soften a clicky bass.
 
 ### Washout: one knob that washes the track away
 
