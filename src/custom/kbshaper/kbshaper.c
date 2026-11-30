@@ -63,7 +63,11 @@ static inline unsigned int ks_wave(const void *zp, unsigned int x, int p8);
 #include "kbshaper_layout.h"               /* ZM_TOP / ZM_CAP, from build.py */
 #include "../common/zdl_meter.h"
 #define KS_Y0     (ZM_TOP + 2u)            /* gain 1: two white rows under the title band */
-#define KS_ROWS   (63u - KS_Y0)            /* level = rows under KS_Y0: gain 0 = row 63 */
+#define KS_BOT    57u                      /* gain 0; rows 59..63 hold the step numbers 1..4 */
+#define KS_ROWS   (KS_BOT - KS_Y0)         /* level = rows under KS_Y0 */
+/* step numbers, 3 x 5, centred in each 16th (columns 15..17 of 32): column bits of rows 56..63 (row 59 = bit 3) */
+static const unsigned char ks_num[4][3] = { { 0x90, 0xF8, 0x80 }, { 0xC8, 0xA8, 0x90 },
+                                            { 0x88, 0xA8, 0x50 }, { 0x38, 0x20, 0xF8 } };
 
 #ifdef __TI_COMPILER_VERSION__
 #define KS_DO_PRAGMA(x) _Pragma(#x)
@@ -205,15 +209,17 @@ static inline void ks_snap(void *zp)
 }
 
 /* column x of the frame: a line from the last column's row to this one's, the cursor dotted,
- * a sparser dotted line on each 16th note (columns 32, 64, 96) */
+ * a sparser dotted line on each 16th note (columns 32, 64, 96), the step numbers 1..4 under it */
 static inline unsigned int ks_wave(const void *zp, unsigned int x, int p8)
 {
     const ZmState *z = (const ZmState *)zp;
     const KsState *s = (const KsState *)(const void *)((const char *)z - offsetof(KsState, zm));
     int r = (int)KS_Y0 + (int)z->lv[128u + x], q = x ? (int)KS_Y0 + (int)z->lv[127u + x] : r;
     unsigned int b = (q < r) ? zm_span(p8, q, r + 1) : zm_span(p8, r, q + 1);
-    if (x == s->fc) b |= 0x55u & zm_span(p8, (int)KS_Y0, 64);
-    else if (x && !(x & 31u)) b |= 0x11u & zm_span(p8, (int)KS_Y0, 64);   /* 16th-note grid: every 4th row */
+    unsigned int c = (x & 31u) - 15u;
+    if (x == s->fc) b |= 0x55u & zm_span(p8, (int)KS_Y0, (int)KS_BOT + 1);
+    else if (x && !(x & 31u)) b |= 0x11u & zm_span(p8, (int)KS_Y0, (int)KS_BOT + 1);   /* 16th-note grid: every 4th row */
+    if (p8 == 56 && c < 3u) b |= ks_num[x >> 5][c];
     return b;
 }
 

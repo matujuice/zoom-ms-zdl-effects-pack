@@ -64,6 +64,8 @@ static double env(const float *u, double t, double bpm)
  * column's row (TOP + level) to this one's, the cursor column dotted (even rows) */
 static int ks_matches(int *len_out)
 {
+    static const char *digit[4][5] = { { ".#.", "##.", ".#.", ".#.", "###" }, { "##.", "..#", ".#.", "#..", "###" },
+                                       { "##.", "..#", ".#.", "..#", "##." }, { "#.#", "#.#", "###", "..#", "..#" } };
     unsigned char raw[1024], want[1024], enc[1600];
     int rows[128], x, y, n;
     ZmState *z = &st()->zm;
@@ -73,8 +75,10 @@ static int ks_matches(int *len_out)
     for (x = 0; x < 128; x++) {
         int r = (int)KS_Y0 + z->lv[128 + x], q = x ? (int)KS_Y0 + z->lv[127 + x] : r;
         for (y = (q < r ? q : r); y <= (q < r ? r : q); y++) ref_px[y][x] = 1;
-        if ((unsigned int)x == st()->fc) for (y = (int)KS_Y0; y < 64; y += 2) ref_px[y][x] = 1;
-        else if (x && !(x & 31)) for (y = (int)KS_Y0; y < 64; y++) if (!(y & 3)) ref_px[y][x] = 1;
+        if ((unsigned int)x == st()->fc) for (y = (int)KS_Y0; y <= (int)KS_BOT; y += 2) ref_px[y][x] = 1;
+        else if (x && !(x & 31)) for (y = (int)KS_Y0; y <= (int)KS_BOT; y++) if (!(y & 3)) ref_px[y][x] = 1;
+        if ((x & 31) >= 15 && (x & 31) <= 17)       /* step numbers 1..4, rows 59..63 */
+            for (y = 0; y < 5; y++) ref_px[59 + y][x] = digit[x >> 5][y][(x & 31) - 15] == '#';
     }
     for (x = 0; x < 1024; x++) {
         int b = 0, k;
@@ -97,7 +101,7 @@ static int shape_bad(const float *u, double bpm)
     int x, bad = 0;
     for (x = 0; x < 128; x++) {
         int want = (int)floor((1.0 - env(u, x / 128.0, bpm)) * (double)KS_ROWS + 0.5), got = (int)st()->zm.lv[x];
-        if (got < want - 1 || got > want + 1 || (int)KS_Y0 + got > 63) {
+        if (got < want - 1 || got > want + 1 || (int)KS_Y0 + got > (int)KS_BOT) {
             if (!bad) printf("  column %d: level %d, want %d\n", x, got, want);
             bad++;
         }

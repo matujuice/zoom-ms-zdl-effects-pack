@@ -1,7 +1,7 @@
 """KBShaper cover: the envelope's shape (src/custom/common/zdl_meter.h) under a 16-row title.
 
 The meter draws one beat of the volume envelope as a line (full volume = two rows under the title,
-silence = the bottom row), with a dotted cursor running through it over a 16th-note grid; kbshaper.c draws it live. Stock firmware shows frame A: the
+silence = row 57), with a dotted cursor running through it over a 16th-note grid numbered 1..4; kbshaper.c draws it live. Stock firmware shows frame A: the
 title over an empty meter.
 
 Run from anywhere:  py src/custom/kbshaper/make_cover.py
@@ -28,6 +28,8 @@ LETTERS = {                                       # 4 x 6, drawn 2x: 8 x 12, str
     "E": ["####", "#...", "###.", "#...", "#...", "####"],
     "R": ["###.", "#..#", "#..#", "###.", "#.#.", "#..#"],
 }
+DIGITS = [[".#.", "##.", ".#.", ".#.", "###"], ["##.", "..#", ".#.", "#..", "###"],
+          ["##.", "..#", ".#.", "..#", "##."], ["#.#", "#.#", "###", "..#", "..#"]]
 DEF = {"att": 0, "hold": 16, "cut": 10, "depth": 100, "gap": 50, "rise": 30, "curve": 70}
 
 
@@ -51,19 +53,24 @@ def env(t, k, bpm=140.0):
 def shape_line(c, k, cursor=None):
     """draw the envelope on canvas c as kbshaper.c ks_wave does: per column a line from the last
     column's row to this one's, the cursor column dotted (even rows)."""
-    y0 = BAR + 2
-    rows = [y0 + int((1 - env(x / 128, k)) * (63 - y0) + 0.5) for x in range(128)]
+    y0, bot = BAR + 2, 57
+    rows = [y0 + int((1 - env(x / 128, k)) * (bot - y0) + 0.5) for x in range(128)]
     for x in range(128):
         q = rows[x - 1] if x else rows[x]
         for y in range(min(q, rows[x]), max(q, rows[x]) + 1):
             c.pixels[y][x] = 1
         if x == cursor:
-            for y in range(y0, 64, 2):
+            for y in range(y0, bot + 1, 2):
                 c.pixels[y][x] = 1
         elif x and x % 32 == 0:                   # 16th-note grid: every 4th row
-            for y in range(y0, 64):
+            for y in range(y0, bot + 1):
                 if y % 4 == 0:
                     c.pixels[y][x] = 1
+    for d, glyph in enumerate(DIGITS):            # step numbers 1..4 under the grid, rows 59..63
+        for y, line in enumerate(glyph):
+            for i, ch in enumerate(line):
+                if ch == "#":
+                    c.pixels[59 + y][32 * d + 15 + i] = 1
     return c
 
 

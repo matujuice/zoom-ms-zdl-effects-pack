@@ -290,7 +290,7 @@ Stereo in and out (one gain on both sides).
 
 The classic kick-bass volume shape (like Kickstart or LFOTool): each kick starts one envelope that lets the kick through, cuts the volume down, then swells it back before the next kick, so the bass ducks under the kick and pumps. Put it on the bass, or on the whole loop. A hit detector (fast against slow envelope) starts the shape on each kick; offbeat hits in the first 60 % of a beat do not restart it. When no kick comes, the tempo runs it once a beat (the MIDI clock when it runs, else the tap or patch tempo), so it pumps a bass line on its own. Footswitch off passes the input untouched and costs nothing.
 
-The cover draws the shape: one beat of the volume envelope as a line (full volume at the top, silence at the bottom), with a dotted cursor running through it as the beat plays, over a 16th-note grid. Turn a knob and the shape redraws. It works on any MS-70CDR on firmware 2.10, stock included, and on the MS-50G firmware 3.10 (`src/custom/common/zdl_meter.h`); on other firmware the cover stays static, and it costs nothing while the cover is off screen.
+The cover draws the shape: one beat of the volume envelope as a line (full volume at the top, silence at the bottom), with a dotted cursor running through it as the beat plays, over a 16th-note grid numbered 1 to 4. Turn a knob and the shape redraws. It works on any MS-70CDR on firmware 2.10, stock included, and on the MS-50G firmware 3.10 (`src/custom/common/zdl_meter.h`); on other firmware the cover stays static, and it costs nothing while the cover is off screen.
 
 | Knob | Range | What it does |
 |---|---|---|
