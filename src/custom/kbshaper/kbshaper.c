@@ -34,7 +34,7 @@
  *   no double.
  *
  * Cover: the envelope over one beat as a line (full = two rows under the title, silence = the
- * bottom row), with a dotted cursor at t (ks_wave, the ZM_WAVE override). The shape is redrawn one column a block after a
+ * bottom row), with a dotted cursor at t and a 16th-note grid (ks_wave, the ZM_WAVE override). The shape is redrawn one column a block after a
  * change, and only while the cover is on screen; frames as zdl_meter.h (15 a second at most).
  *
  * State: in the arena, header sealed (zarena.h). Validated by a magic number (change it when
@@ -204,7 +204,8 @@ static inline void ks_snap(void *zp)
     s->fc = s->cc;
 }
 
-/* column x of the frame: a line from the last column's row to this one's, the cursor dotted */
+/* column x of the frame: a line from the last column's row to this one's, the cursor dotted,
+ * a sparser dotted line on each 16th note (columns 32, 64, 96) */
 static inline unsigned int ks_wave(const void *zp, unsigned int x, int p8)
 {
     const ZmState *z = (const ZmState *)zp;
@@ -212,6 +213,7 @@ static inline unsigned int ks_wave(const void *zp, unsigned int x, int p8)
     int r = (int)KS_Y0 + (int)z->lv[128u + x], q = x ? (int)KS_Y0 + (int)z->lv[127u + x] : r;
     unsigned int b = (q < r) ? zm_span(p8, q, r + 1) : zm_span(p8, r, q + 1);
     if (x == s->fc) b |= 0x55u & zm_span(p8, (int)KS_Y0, 64);
+    else if (x && !(x & 31u)) b |= 0x11u & zm_span(p8, (int)KS_Y0, 64);   /* 16th-note grid: every 4th row */
     return b;
 }
 

@@ -133,7 +133,7 @@ filter. This one is the static filter you ride by hand, CC or Perform: the v2.0 
 - The envelope is computed once a block (8 samples) and the gain glides across the block: a step at a
   trigger (a swell cut short) is ramped over 8 samples. Attack softens it further.
 - Cover: the meter in shape mode (ZM_SNAP, ZM_WAVE overrides): one shape column redrawn a block after
-  a change, drawn as a line with a dotted cursor (no inverted columns).
+  a change, drawn as a line with a dotted cursor and a 16th-note grid (no inverted columns).
 - **Cost:** declared 10 (estimate, not measured; see the manifest). Re-measure with SYSTEM > LOAD.
 - Tests: tests/kbshaper_arena.c, tests/kbshaper_sound.c (kick + bass at 140 BPM), tests/kbshaper_meter.c.
   Not pedal-tested.

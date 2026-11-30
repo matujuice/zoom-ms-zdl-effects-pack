@@ -74,6 +74,7 @@ static int ks_matches(int *len_out)
         int r = (int)KS_Y0 + z->lv[128 + x], q = x ? (int)KS_Y0 + z->lv[127 + x] : r;
         for (y = (q < r ? q : r); y <= (q < r ? r : q); y++) ref_px[y][x] = 1;
         if ((unsigned int)x == st()->fc) for (y = (int)KS_Y0; y < 64; y += 2) ref_px[y][x] = 1;
+        else if (x && !(x & 31)) for (y = (int)KS_Y0; y < 64; y++) if (!(y & 3)) ref_px[y][x] = 1;
     }
     for (x = 0; x < 1024; x++) {
         int b = 0, k;

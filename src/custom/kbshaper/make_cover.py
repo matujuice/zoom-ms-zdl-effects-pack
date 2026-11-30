@@ -1,7 +1,7 @@
 """KBShaper cover: the envelope's shape (src/custom/common/zdl_meter.h) under a 16-row title.
 
 The meter draws one beat of the volume envelope as a line (full volume = two rows under the title,
-silence = the bottom row), with a dotted cursor running through it; kbshaper.c draws it live. Stock firmware shows frame A: the
+silence = the bottom row), with a dotted cursor running through it over a 16th-note grid; kbshaper.c draws it live. Stock firmware shows frame A: the
 title over an empty meter.
 
 Run from anywhere:  py src/custom/kbshaper/make_cover.py
@@ -60,6 +60,10 @@ def shape_line(c, k, cursor=None):
         if x == cursor:
             for y in range(y0, 64, 2):
                 c.pixels[y][x] = 1
+        elif x and x % 32 == 0:                   # 16th-note grid: every 4th row
+            for y in range(y0, 64):
+                if y % 4 == 0:
+                    c.pixels[y][x] = 1
     return c
 
 
