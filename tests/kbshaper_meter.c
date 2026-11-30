@@ -77,8 +77,8 @@ static int ks_matches(int *len_out)
         for (y = (q < r ? q : r); y <= (q < r ? r : q); y++) ref_px[y][x] = 1;
         if ((unsigned int)x == st()->fc) for (y = (int)KS_Y0; y <= (int)KS_BOT; y += 2) ref_px[y][x] = 1;
         else if (x && !(x & 31)) for (y = (int)KS_Y0; y <= (int)KS_BOT; y++) if (!(y & 3)) ref_px[y][x] = 1;
-        if ((x & 31) >= 15 && (x & 31) <= 17)       /* step numbers 1..4, rows 59..63 */
-            for (y = 0; y < 5; y++) ref_px[59 + y][x] = digit[x >> 5][y][(x & 31) - 15] == '#';
+        if ((x & 31) >= 1 && (x & 31) <= 3)       /* step numbers 1..4, rows 59..63 */
+            for (y = 0; y < 5; y++) ref_px[59 + y][x] = digit[x >> 5][y][(x & 31) - 1] == '#';
     }
     for (x = 0; x < 1024; x++) {
         int b = 0, k;

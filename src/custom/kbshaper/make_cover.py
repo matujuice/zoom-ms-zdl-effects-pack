@@ -70,7 +70,7 @@ def shape_line(c, k, cursor=None):
         for y, line in enumerate(glyph):
             for i, ch in enumerate(line):
                 if ch == "#":
-                    c.pixels[59 + y][32 * d + 15 + i] = 1
+                    c.pixels[59 + y][32 * d + 1 + i] = 1
     return c
 
 

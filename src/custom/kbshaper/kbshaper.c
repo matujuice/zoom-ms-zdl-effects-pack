@@ -65,7 +65,7 @@ static inline unsigned int ks_wave(const void *zp, unsigned int x, int p8);
 #define KS_Y0     (ZM_TOP + 2u)            /* gain 1: two white rows under the title band */
 #define KS_BOT    57u                      /* gain 0; rows 59..63 hold the step numbers 1..4 */
 #define KS_ROWS   (KS_BOT - KS_Y0)         /* level = rows under KS_Y0 */
-/* step numbers, 3 x 5, centred in each 16th (columns 15..17 of 32): column bits of rows 56..63 (row 59 = bit 3) */
+/* step numbers, 3 x 5, each starting one column after its 16th line (columns 1..3 of 32): column bits of rows 56..63 (row 59 = bit 3) */
 static const unsigned char ks_num[4][3] = { { 0x90, 0xF8, 0x80 }, { 0xC8, 0xA8, 0x90 },
                                             { 0x88, 0xA8, 0x50 }, { 0x38, 0x20, 0xF8 } };
 
@@ -216,7 +216,7 @@ static inline unsigned int ks_wave(const void *zp, unsigned int x, int p8)
     const KsState *s = (const KsState *)(const void *)((const char *)z - offsetof(KsState, zm));
     int r = (int)KS_Y0 + (int)z->lv[128u + x], q = x ? (int)KS_Y0 + (int)z->lv[127u + x] : r;
     unsigned int b = (q < r) ? zm_span(p8, q, r + 1) : zm_span(p8, r, q + 1);
-    unsigned int c = (x & 31u) - 15u;
+    unsigned int c = (x & 31u) - 1u;
     if (x == s->fc) b |= 0x55u & zm_span(p8, (int)KS_Y0, (int)KS_BOT + 1);
     else if (x && !(x & 31u)) b |= 0x11u & zm_span(p8, (int)KS_Y0, (int)KS_BOT + 1);   /* 16th-note grid: every 4th row */
     if (p8 == 56 && c < 3u) b |= ks_num[x >> 5][c];
