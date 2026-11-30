@@ -2,7 +2,7 @@
  * frame equals the reference render and encoder, within ZM_CAP, A/B flips, 15 redraws a second,
  * 128 columns a beat (one beat across), nothing on stock firmware or off screen), then: the shown level is the output
  * peak on the fixed scale (top row +9.5 dB, 1.5 rows a dB), footswitch off holds the meter at no cost,
- * and preview PNGs of tribe kicks at 182 BPM (defaults, short Decay, Rumble, loud). */
+ * and preview PNGs of tribe kicks at 182 BPM (defaults, short Decay, FOLD, loud). */
 #include "stereo_entry.h"
 #define ZM_EFFECT_C "../src/custom/tekkick/tekkick.c"
 #define EFF_NK 9
@@ -14,8 +14,8 @@
 #endif
 static const char *EFF_NAME = "TekKick";
 static const char *EFF_PREVIEW_DIR = TK_PREVIEW_DIR;
-static const int slot[EFF_NK] = { TEKKICK_DRIVE_SLOT, TEKKICK_PUNCH_SLOT, TEKKICK_BOOM_SLOT, TEKKICK_TOK_SLOT,
-    TEKKICK_CLICK_SLOT, TEKKICK_DECAY_SLOT, TEKKICK_RUMBLE_SLOT, TEKKICK_LEVEL_SLOT, TEKKICK_MIX_SLOT };
+static const int slot[EFF_NK] = { TEKKICK_DRIVE_SLOT, TEKKICK_TYPE_SLOT, TEKKICK_PUNCH_SLOT, TEKKICK_BOOM_SLOT,
+    TEKKICK_TOK_SLOT, TEKKICK_CLICK_SLOT, TEKKICK_DECAY_SLOT, TEKKICK_LEVEL_SLOT, TEKKICK_MIX_SLOT };
 
 static TkState *st(void) { return (TkState *)(uintptr_t)((se_desc[0] + 3u) & ~3u); }
 static void eff_init(void)
@@ -48,12 +48,12 @@ static void eff_block(const float *u, float amp, int b)
 }
 
 static void eff_geom(const float *u, int *by, RefTag *tags, int *nt) { (void)u; (void)tags; *by = (int)ZM_TOP; *nt = 0; }
-static void eff_randk(float *u) { int i; for (i = 0; i < EFF_NK; i++) u[i] = (float)(rand() % 101); }
+static void eff_randk(float *u) { int i; for (i = 0; i < EFF_NK; i++) u[i] = (float)(rand() % 101); u[1] = (float)(rand() % 6); }
 static void eff_line(const float *u, double *line, double *rpd) { (void)u; *line = 9.5 - (double)(ZM_MID - ZM_TOP) / 1.5; *rpd = 1.5; }
 
 int main(void)
 {
-    static const float udef[EFF_NK] = { 40, 30, 30, 30, 20, 0, 0, 50, 100 };
+    static const float udef[EFF_NK] = { 40, 1, 30, 30, 30, 20, 0, 50, 100 };
     float u[EFF_NK], pk;
     unsigned int posts, head;
     int g, b, r, w;
@@ -82,13 +82,13 @@ int main(void)
 
     for (g = 0; g < 5; g++) {
         static const char *nm[5] = { "tekkick-meter-0-idle.png", "tekkick-meter-1-defaults.png",
-            "tekkick-meter-2-decay-15.png", "tekkick-meter-3-rumble-70.png", "tekkick-meter-4-drive-100-level-80.png" };
+            "tekkick-meter-2-decay-15.png", "tekkick-meter-3-fold-decay-15.png", "tekkick-meter-4-drive-100-level-80.png" };
         zmt_reset(1u, 1u);
         zt_tempo_host = 182;
         memcpy(u, udef, sizeof u);
-        if (g == 2) u[5] = 15.0f;
-        if (g == 3) { u[5] = 15.0f; u[6] = 70.0f; }
-        if (g == 4) { u[0] = 100.0f; u[1] = 80.0f; u[7] = 80.0f; }
+        if (g == 2) u[6] = 15.0f;
+        if (g == 3) { u[6] = 15.0f; u[1] = 3.0f; }
+        if (g == 4) { u[0] = 100.0f; u[2] = 80.0f; u[7] = 80.0f; }
         run_blocks(u, 5512 * 6, g ? -0.7f : 0.0f);
         CHECK(frame_matches(u, 0), "preview %d frame differs", g);
         preview(nm[g]);

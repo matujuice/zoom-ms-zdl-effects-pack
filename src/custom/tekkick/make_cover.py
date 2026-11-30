@@ -2,7 +2,7 @@
 
 The meter is one beat of the output level, a scope that restarts on each kick and follows the tempo
 (1.5 rows a dB: top row +9.5 dB, bottom about -22 dB): the attack at the left, how long the tail rings
-(Decay), the rumble filling the gap (Rumble, ducked) and the overall level. Stock firmware shows frame A: the title over an empty meter.
+(Decay) and the overall level. Stock firmware shows frame A: the title over an empty meter.
 
 Run from anywhere:  py src/custom/tekkick/make_cover.py
 Writes title.txt (rows 0..15, '#' = black: a black band, white TEKKICK between two speaker
@@ -74,6 +74,6 @@ if __name__ == "__main__":
     out.write_text(json.dumps({"name": NAME, "w": 128, "h": 64, "grid": c.pixels}))
     print("wrote", out)
     from lcd_render import sheet
-    # preview = stock frame A | a sketch of a live frame (one kick, its tail, rumble; the real one is the C meter)
+    # preview = stock frame A | a sketch of a live frame (one kick and its tail; the real one is the C meter)
     live = cc.meter_frame(t, by, tags, [min(64, round(BAR + 6 + x * 0.25)) if x < 88 else 46 for x in range(128)])
     sheet([c.pixels, live.pixels], str(HERE / "cover_preview.png"), cols=2)

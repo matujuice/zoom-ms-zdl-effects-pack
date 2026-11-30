@@ -2,17 +2,19 @@
  * tekkick.c - "TekKick": a tekno / tribe kick processor (mono wet, stereo dry)
  *
  * The tribe recipe in one box: a 909-style kick overdriven hard, as if into a hot mixer channel,
- * EQ between the stages ("distort, EQ, repeat"), the sub kept clean and mono, a hit-triggered
- * gate so the tail ends before the next kick, and the rumble (a dark reverb ducked under the kick).
+ * EQ between the stages ("distort, EQ, repeat"), the sub kept clean and mono, and a hit-triggered
+ * gate so the tail ends before the next kick. Six drive circuits on the Type knob, after the
+ * saturation menus of the usual plugins (Saturn / Decapitator / Trash style): tape, tube, clipper,
+ * wavefolder, rectifier fuzz, bitcrusher.
  *
  * KNOBS (screen values)
  *   0 Drive   0..100  OFF (clean), then two soft-clip stages, input gain 1.5x .. 48x. Default 40
- *   1 Punch   0..100  OFF, then attack boost from a transient detector (up to +12 dB). Default 30
- *   2 Boom    0..100  clean sub below ~90 Hz, +0 .. +12 dB. Default 30
- *   3 Tok     0..100  350 Hz knock, boosted before the drive, +0 .. +12 dB. Default 30
- *   4 Click   0..100  beater click above ~2.5 kHz, after the drive. Default 20
- *   5 Decay   0..100  OFF, then a gate opened by each hit: 20 ms .. 800 ms. Default OFF
- *   6 Rumble  0..100  OFF, then the rumble level. Default OFF
+ *   1 Type    0..5    TAPE, TUBE, CLIP, FOLD, FUZZ, BIT: the drive circuit. Default TUBE
+ *   2 Punch   0..100  OFF, then attack boost from a transient detector (up to +12 dB). Default 30
+ *   3 Boom    0..100  clean sub below ~110 Hz, +0 .. +12 dB. Default 30
+ *   4 Tok     0..100  350 Hz knock, boosted before the drive, +0 .. +12 dB. Default 30
+ *   5 Click   0..100  beater click above ~2.5 kHz, after the drive. Default 20
+ *   6 Decay   0..100  OFF, then a gate opened by each hit: 20 ms .. 800 ms. Default OFF
  *   7 Level   0..100  wet output, 0 .. 2x, 50 = 1x. Default 50
  *   8 Mix     0..100  DJ crossfade (dry min(1,2-2m), wet min(1,2m)), default 100
  *
@@ -20,23 +22,25 @@
  *   detector  peak follower (instant attack, 10 ms release) and a 30 ms follower of it; a hit is a
  *             jump to 1.6x the slow one (+ -34 dBFS), re-armed 60 ms later once the kick settles.
  *   Tok       state-variable band-pass, 350 Hz, Q 1.5, added before the drive (the drive bites there).
- *   Drive     stage 1: gain, cubic soft clip; a 150 Hz low cut between (the mud out of stage 2);
- *             stage 2: 2.5x with a bias (asymmetric: even harmonics, like a driven mixer channel),
- *             soft clip; a 90 Hz one-pole high-pass takes the distorted lows and DC out, and the
- *             clean sub (90 Hz one-pole low-pass of the input) goes back in with Boom.
+ *   Drive     a one-pole low-pass first (7 kHz, TAPE 3 kHz: less fizz and aliasing), then
+ *             stage 1: gain and the Type's shaper; a 150 Hz low cut between (the mud out of stage 2);
+ *             stage 2: gain, bias and a soft clip (hard for CLIP); a 90 Hz one-pole high-pass takes
+ *             the distorted lows and DC out, and the clean sub (two one-pole low-passes at 110 Hz,
+ *             12 dB an octave, so less knock leaks in) goes back in with Boom. Per Type:
+ *               TAPE soft clip, gentle, dark, slight bias     TUBE soft clip, stage 2 biased (default)
+ *               CLIP hard clip both stages, bright, square    FOLD triangle wavefolder, rounded tips
+ *               FUZZ soft clip then rectified (octave-up)     BIT  9 levels, held 4 samples (11 kHz)
+ *             and an output trim per Type, so switching keeps the level.
  *   Punch     gain 1 + Punch x (fast / slow - 1), capped at 4x, after the drive.
  *   Click     one-pole high-pass at 2.5 kHz added back.
  *   Decay     the gate starts at 1 on each hit and falls exponentially; gain min(1, 3 x gate).
- *   Rumble    runs once per block (5.5 kHz, all it needs below 250 Hz): 120 Hz high-pass, 4 damped
- *             combs + 2 all-passes (about 2 s), then back to 44.1 kHz through two 200 Hz low-passes,
- *             ducked under each hit (150 ms release), soft-clipped. The kick before the gate feeds it.
  *   Clip      a last soft clip before Level (unity at low level, ceiling 1.5x), so the peaks stay bounded.
  *   Knob maths only when a knob moves; gains glide across each 8-sample block. Footswitch off:
- *   128-sample ramp, then the input passes untouched at zero cost. Rumble OFF: no reverb work.
+ *   128-sample ramp, then the input passes untouched at zero cost.
  *   Pedal-safe rules (docs/SAFE-DSP-RULES.md): no libm, no division, no switch, no static arrays,
  *   no double.
  *
- * State: in the arena, header sealed (zarena.h), the rumble's delay lines after it.
+ * State: in the arena, header sealed (zarena.h).
  * Validated by a magic number (change it when TkState changes).
  */
 
@@ -74,9 +78,8 @@ extern unsigned char TK_PIC_(TEKKICK_AUDIO_FUNC)[];       /* the cover data; the
 #define TK_BLOCK_LOOP()
 #endif
 
-#define TK_MAGIC  0x544B3033u               /* "TK03": change when TkState changes */
+#define TK_MAGIC  0x544B3034u               /* "TK04": change when TkState changes */
 #define TK_FADE   0.0625f                   /* on/off ramp per block: 128 samples  */
-#define TK_NRV    892                       /* rumble delay lines: 167+193+211+239 combs, 53+29 all-passes */
 
 typedef struct {
     unsigned int magic;
@@ -84,18 +87,16 @@ typedef struct {
     unsigned int arm;      /* detector armed for the next hit                       */
     unsigned int tc;       /* cover: the next column (0..127) of the beat           */
     unsigned int cnt;      /* blocks since the last hit (stops at 100000)           */
-    unsigned int ron;      /* 1: the rumble ran last block                          */
-    unsigned int ci[6];    /* rumble delay positions                                */
+    unsigned int ty;       /* Type 0..5                                             */
     float e;               /* on/off ramp 0 (off) .. 1 (on)                         */
     float rk[9];           /* the knobs' raw values u comes from                    */
     float u[9];            /* screen values                                         */
-    float G, pu, bo, tk, ck, df, ru, lv, dg, wg;   /* knob-derived                  */
-    float sub, dl, dh, t1, t2, cl;                 /* sub, stage EQ, out HP, Tok, Click */
-    float ef, es, gp, ag, gt, dk, rg;              /* detector, punch, gate, duck   */
-    float rh, ra, rp, rc, r1, r2, cf[4];           /* rumble: HP, block sum, in/out, LPs, comb damping */
+    float G, pu, bo, tk, ck, df, lv, dg, wg;       /* knob-derived                  */
+    float lp, g2, b2, o2;                          /* Type: pre low-pass, stage 2 gain / bias, out */
+    float sub, sb, pf, dl, dh, t1, t2, cl;         /* sub (2 poles), pre LP, stage EQ, out HP, Tok, Click */
+    float ef, es, gp, ag, gt;                      /* detector, punch, gate         */
     ZmState zm;            /* the cover meter                                       */
     unsigned int seal[ZA_NSEAL(64 + sizeof(ZmState) / 4)]; /* bits 30, 29 of the words above, between blocks (zarena.h) */
-    float rv[TK_NRV];      /* rumble delay lines: audio range, not sealed            */
 } TkState;
 ZA_CHECK(TkState);
 /* sealed words: all before zm.lv[]; the meter history is under 0x2000 (ZM_NOLV), so already safe */
@@ -143,6 +144,7 @@ static inline float tk_exp2(float x)
 
 /* cubic soft clip: +-1.5 in -> +-1 out, smooth (odd harmonics) */
 #define TK_SOFT(z) { if (z > 1.5f) z = 1.5f; if (z < -1.5f) z = -1.5f; z = z - z * z * z * 0.14814815f; }
+#define TK_HARD(z) { if (z > 1.0f) z = 1.0f; if (z < -1.0f) z = -1.0f; }
 #define TK_FLUSH(v) if (v < 1e-15f && v > -1e-15f) v = 0.0f;
 
 /* ---- labels (the pedal screen) -------------------------------------------------------------- */
@@ -165,9 +167,18 @@ static int tk_off(unsigned int value, char *out)
     return tk_num(value, out);
 }
 int ZDL_GetLabel_0(unsigned int value, char *out) { return tk_off(value, out); }   /* Drive  */
-int ZDL_GetLabel_1(unsigned int value, char *out) { return tk_off(value, out); }   /* Punch  */
-int ZDL_GetLabel_5(unsigned int value, char *out) { return tk_off(value, out); }   /* Decay  */
-int ZDL_GetLabel_6(unsigned int value, char *out) { return tk_off(value, out); }   /* Rumble */
+/* Type names, letter by letter like the rest of the pack (no string tables in the ZDL) */
+int ZDL_GetLabel_1(unsigned int value, char *out)                                   /* Type   */
+{
+    if (value == 0u) { out[0] = 'T'; out[1] = 'A'; out[2] = 'P'; out[3] = 'E'; out[4] = 0; return 4; }
+    if (value == 2u) { out[0] = 'C'; out[1] = 'L'; out[2] = 'I'; out[3] = 'P'; out[4] = 0; return 4; }
+    if (value == 3u) { out[0] = 'F'; out[1] = 'O'; out[2] = 'L'; out[3] = 'D'; out[4] = 0; return 4; }
+    if (value == 4u) { out[0] = 'F'; out[1] = 'U'; out[2] = 'Z'; out[3] = 'Z'; out[4] = 0; return 4; }
+    if (value >= 5u) { out[0] = 'B'; out[1] = 'I'; out[2] = 'T'; out[3] = 0; return 3; }
+    out[0] = 'T'; out[1] = 'U'; out[2] = 'B'; out[3] = 'E'; out[4] = 0; return 4;
+}
+int ZDL_GetLabel_2(unsigned int value, char *out) { return tk_off(value, out); }   /* Punch  */
+int ZDL_GetLabel_6(unsigned int value, char *out) { return tk_off(value, out); }   /* Decay  */
 
 /* everything the knobs set; only when one moves */
 TK_ALWAYS_INLINE(tk_knobs)
@@ -176,45 +187,28 @@ static inline void tk_knobs(TkState *s)
     const float *u = s->u;
     float m;
     s->G  = (u[0] > 0.5f) ? 1.5f * tk_exp2(u[0] * 0.05f) : 0.0f;        /* 1.5x .. 48x, 0 = clean */
-    s->pu = u[1] * 0.01f;
-    s->bo = u[2] * 0.03f;                                               /* sub +0 .. +3 (x4)     */
-    s->tk = u[3] * 0.02f;                                               /* 3 x (1/Q 0.667) / 100 */
-    s->ck = u[4] * 0.03f;
-    if (u[5] > 0.5f) {                                                  /* tau 20 .. 800 ms      */
-        const float tau = 0.02f * tk_exp2((u[5] - 1.0f) * 0.05375687f);
+    s->ty = (unsigned int)(int)u[1];
+    /* per Type: pre low-pass (one-pole coefficient), stage-2 gain and bias, output trim (x 0.8) */
+    s->lp = 0.631f; s->g2 = 2.5f; s->b2 = 0.25f; s->o2 = 0.8f;          /* TUBE: the old sound   */
+    if (s->ty == 0u)      { s->lp = 0.348f; s->g2 = 1.8f; s->b2 = 0.1f; s->o2 = 0.9f; s->G *= 0.6f; }   /* TAPE */
+    else if (s->ty == 2u) { s->b2 = 0.0f; s->o2 = 0.65f; }                                           /* CLIP */
+    else if (s->ty == 3u) { s->g2 = 2.2f; s->b2 = 0.0f; s->o2 = 0.8f; s->G *= 0.3f; }               /* FOLD */
+    else if (s->ty == 4u) { s->g2 = 2.0f; s->b2 = 0.0f; s->o2 = 0.7f; }                             /* FUZZ */
+    else if (s->ty == 5u) { s->g2 = 1.8f; s->b2 = 0.0f; s->o2 = 0.8f; }                             /* BIT  */
+    s->pu = u[2] * 0.01f;
+    s->bo = u[3] * 0.03f;                                               /* sub +0 .. +3 (x4)     */
+    s->tk = u[4] * 0.02f;                                               /* 3 x (1/Q 0.667) / 100 */
+    s->ck = u[5] * 0.03f;
+    if (u[6] > 0.5f) {                                                  /* tau 20 .. 800 ms      */
+        const float tau = 0.02f * tk_exp2((u[6] - 1.0f) * 0.05375687f);
         const float k = 1.8140590e-4f * tk_recip(tau);                  /* 8 / 44100 / tau       */
         s->df = 1.0f - k + 0.5f * k * k;
     } else s->df = 0.0f;
-    m = u[6] * 0.01f; s->ru = 1.5f * m * m;
     s->lv = u[7] * 0.02f;
     m = u[8] * 0.01f;
     s->dg = 2.0f - 2.0f * m; if (s->dg > 1.0f) s->dg = 1.0f;
     s->wg = 2.0f * m;        if (s->wg > 1.0f) s->wg = 1.0f;
 }
-
-/* rumble, one step per block: v (the block's mean) -> s->rc, the last one -> s->rp */
-#define TK_COMB(off, len, g, n) { unsigned int j = s->ci[n]; float o; if (j >= (len)) j = 0u; \
-    o = rv[(off) + j]; s->cf[n] = o * 0.65f + s->cf[n] * 0.35f; rv[(off) + j] = v + (g) * s->cf[n]; \
-    j++; if (j >= (len)) j = 0u; s->ci[n] = j; sum += o; }
-#define TK_AP(off, len, n) { unsigned int j = s->ci[n]; float b, o; if (j >= (len)) j = 0u; \
-    b = rv[(off) + j]; o = b - sum; rv[(off) + j] = sum + 0.5f * b; \
-    j++; if (j >= (len)) j = 0u; s->ci[n] = j; sum = o; }
-TK_ALWAYS_INLINE(tk_rumble)
-static inline void tk_rumble(TkState *s)
-{
-    float *rv = s->rv, v = s->ra * 0.125f, sum = 0.0f;
-    if (v > 1.0f) v = 1.0f;
-    if (v < -1.0f) v = -1.0f;
-    s->rh += 0.12784f * (v - s->rh); v -= s->rh;       /* 120 Hz high-pass at 5.5 kHz */
-    TK_COMB(0, 167, 0.9007f, 0) TK_COMB(167, 193, 0.8862f, 1)   /* feedback for about 2 s */
-    TK_COMB(360, 211, 0.8762f, 2) TK_COMB(571, 239, 0.8610f, 3)
-    TK_AP(810, 53, 4) TK_AP(863, 29, 5)
-    TK_FLUSH(s->cf[0]) TK_FLUSH(s->cf[1]) TK_FLUSH(s->cf[2]) TK_FLUSH(s->cf[3]) TK_FLUSH(s->rh)
-    TK_FLUSH(sum)
-    s->rp = s->rc; s->rc = sum * 0.2f;
-}
-#undef TK_COMB
-#undef TK_AP
 
 /* once per on-screen block, after the audio: the loudest output sample into column tc (a hit
  * restarts at column 0, else it wraps once a beat, so the picture stands still), the fixed scale
@@ -283,17 +277,16 @@ void TEKKICK_AUDIO_FUNC(unsigned int *ctx)
     s = (TkState *)stateBase;
     za_unseal(s, TK_HDR, s->seal);
     if (s->magic != TK_MAGIC) {
-        s->e = 0.0f; s->act = 0u; s->ron = 0u;
+        s->e = 0.0f; s->act = 0u;
         for (i = 0; i < 9; i++) s->rk[i] = -1.0f;   /* no knob is -1: the first block works everything out */
-        for (i = 0; i < TK_NRV; i++) s->rv[i] = 0.0f;   /* the last effect's leftovers out */
         zm_init(&s->zm); s->zm.by = ZM_TOP; s->tc = 0u;        /* no box: the whole meter is the history */
         ZA_ZERO_SEAL(s);
         s->magic = TK_MAGIC;
     }
 
-    TK_KNOB(0, DRIVE, 100.0f) TK_KNOB(1, PUNCH, 100.0f) TK_KNOB(2, BOOM, 100.0f)
-    TK_KNOB(3, TOK, 100.0f)   TK_KNOB(4, CLICK, 100.0f) TK_KNOB(5, DECAY, 100.0f)
-    TK_KNOB(6, RUMBLE, 100.0f) TK_KNOB(7, LEVEL, 100.0f) TK_KNOB(8, MIX, 100.0f)
+    TK_KNOB(0, DRIVE, 100.0f) TK_KNOB(1, TYPE, 5.0f)    TK_KNOB(2, PUNCH, 100.0f)
+    TK_KNOB(3, BOOM, 100.0f)  TK_KNOB(4, TOK, 100.0f)   TK_KNOB(5, CLICK, 100.0f)
+    TK_KNOB(6, DECAY, 100.0f) TK_KNOB(7, LEVEL, 100.0f) TK_KNOB(8, MIX, 100.0f)
     if (ch) tk_knobs(s);
 
     on = (params[0] >= 0.5f);
@@ -305,23 +298,16 @@ void TEKKICK_AUDIO_FUNC(unsigned int *ctx)
     de = (s->e - e0) * 0.125f;
 
     if (!s->act) {                               /* back on: filters and detector start from silence */
-        s->sub = 0.0f; s->dl = 0.0f; s->dh = 0.0f; s->t1 = 0.0f; s->t2 = 0.0f; s->cl = 0.0f;
-        s->ef = 0.0f; s->es = 0.0f; s->gp = 1.0f; s->ag = 0.0f; s->gt = 0.0f; s->dk = 0.0f; s->rg = 0.0f;
-        s->r1 = 0.0f; s->r2 = 0.0f; s->ra = 0.0f; s->arm = 1u; s->cnt = 100000u;
+        s->sub = 0.0f; s->sb = 0.0f; s->pf = 0.0f; s->dl = 0.0f; s->dh = 0.0f;
+        s->t1 = 0.0f; s->t2 = 0.0f; s->cl = 0.0f;
+        s->ef = 0.0f; s->es = 0.0f; s->gp = 1.0f; s->ag = 0.0f; s->gt = 0.0f; s->arm = 1u; s->cnt = 100000u;
     }
-    if (s->ru > 0.0f && !s->ron) {               /* rumble switched on: empty delay lines */
-        for (i = 0; i < TK_NRV; i++) s->rv[i] = 0.0f;
-        for (i = 0; i < 6; i++) s->ci[i] = 0u;
-        for (i = 0; i < 4; i++) s->cf[i] = 0.0f;
-        s->rh = 0.0f; s->rp = 0.0f; s->rc = 0.0f; s->r1 = 0.0f; s->r2 = 0.0f;
-    }
-    s->ron = (s->ru > 0.0f);
 
-    {   /* detector (on the last block's peak envelope) -> this block's punch, gate and duck targets */
+    {   /* detector (on the last block's peak envelope) -> this block's punch and gate targets */
         const float ef = s->ef, es = s->es;
-        float r, gpn, gtn, rgn;
+        float r, gpn, gtn;
         if (s->cnt < 100000u) s->cnt++;
-        if (s->arm && ef > 1.6f * es + 0.02f) { s->arm = 0u; s->cnt = 0u; s->ag = 1.0f; s->dk = 1.0f; }
+        if (s->arm && ef > 1.6f * es + 0.02f) { s->arm = 0u; s->cnt = 0u; s->ag = 1.0f; }
         else if (!s->arm && s->cnt > 330u && ef < 1.2f * es) s->arm = 1u;   /* 60 ms, kick settled */
         r = ef * tk_recip(es + 0.001f) - 1.0f;
         if (r < 0.0f) r = 0.0f;
@@ -330,19 +316,17 @@ void TEKKICK_AUDIO_FUNC(unsigned int *ctx)
         s->es = es + 0.006029f * (ef - es);       /* 30 ms */
         if (s->df > 0.0f) { s->ag *= s->df; gtn = 3.0f * s->ag; if (gtn > 1.0f) gtn = 1.0f; }
         else gtn = 1.0f;
-        s->dk *= 0.998791f;                       /* 150 ms */
-        TK_FLUSH(s->ag) TK_FLUSH(s->dk) TK_FLUSH(s->es)
-        rgn = s->ru * (1.0f - s->dk) * (1.0f - s->dk);
-        if (s->ron) tk_rumble(s);
+        TK_FLUSH(s->ag) TK_FLUSH(s->es)
 
         {
             const float G = s->G, bo = s->bo, tk = s->tk, ck = s->ck, lv = s->lv, dg = s->dg, wg = s->wg;
-            const float dgp = (gpn - s->gp) * 0.125f, dgt = (gtn - s->gt) * 0.125f, drg = (rgn - s->rg) * 0.125f;
-            const float drr = (s->rc - s->rp) * 0.125f;
+            const float lp = s->lp, g2 = s->g2, b2 = s->b2, o2 = s->o2;
+            const unsigned int ty = s->ty;
+            const float dgp = (gpn - s->gp) * 0.125f, dgt = (gtn - s->gt) * 0.125f;
             const int plain = (dg == 0.0f && wg == 1.0f && e0 >= 1.0f && de == 0.0f);   /* Mix 100, on: no dry pass */
-            float gp = s->gp, gt = s->gt, rg = s->rg, rr = s->rp, ga = e0 * (dg - 1.0f), gb = e0 * wg;
-            float sub = s->sub, dl = s->dl, dh = s->dh, t1 = s->t1, t2 = s->t2, cl = s->cl;
-            float efv = s->ef, ra = 0.0f, r1 = s->r1, r2 = s->r2;
+            float gp = s->gp, gt = s->gt, ga = e0 * (dg - 1.0f), gb = e0 * wg, bh = 0.0f;
+            float sub = s->sub, sb = s->sb, pf = s->pf, dl = s->dl, dh = s->dh, t1 = s->t1, t2 = s->t2, cl = s->cl;
+            float efv = s->ef;
             const float dga = de * (dg - 1.0f), dgb = de * wg;
             TK_BLOCK_LOOP()
             for (i = 0; i < 8; i++) {
@@ -350,25 +334,40 @@ void TEKKICK_AUDIO_FUNC(unsigned int *ctx)
                 const float a = (x < 0.0f) ? -x : x;
                 float y, v1, v2, v3, z;
                 efv = (a > efv) ? a : efv * 0.997735f;          /* 10 ms release */
-                sub += 0.01274f * (x - sub);                     /* 90 Hz */
+                sb += 0.015552f * (x - sb); sub += 0.015552f * (sb - sub);   /* 110 Hz x2 */
                 v3 = x - t2;                                     /* Tok: SVF band-pass, 350 Hz, Q 1.5 */
                 v1 = 0.983046f * t1 + 0.024515f * v3;
                 v2 = t2 + 0.024515f * t1 + 0.00061136f * v3;
                 t1 = v1 + v1 - t1; t2 = v2 + v2 - t2;
                 y = x + tk * v1;
                 if (G > 0.0f) {
-                    z = G * y; TK_SOFT(z)                        /* stage 1 */
+                    pf += lp * (y - pf);                         /* pre low-pass: 7 kHz (TAPE 3 kHz) */
+                    z = G * pf;                                  /* stage 1: the Type's shaper */
+                    if (ty == 2u) TK_HARD(z)                     /* CLIP */
+                    else if (ty == 3u) {                         /* FOLD: triangle fold, slope 1 at 0 */
+                        float f;
+                        if (z > 8.0f) z = 8.0f;
+                        if (z < -8.0f) z = -8.0f;
+                        f = 0.25f * z + 8.25f; f -= (float)(int)f;   /* frac, f >= 0 */
+                        f = (f < 0.5f) ? 4.0f * f - 1.0f : 3.0f - 4.0f * f;
+                        z = 1.5f * f - 0.5f * f * f * f;          /* rounded tips */
+                    } else {
+                        TK_SOFT(z)
+                        if (ty == 4u) z = z + 0.8f * ((z < 0.0f) ? -z : z) - 0.4f;   /* FUZZ: rectified */
+                        else if (ty == 5u) {                     /* BIT: 9 levels, held 4 samples */
+                            if (!(i & 3)) bh = 0.25f * (float)((int)(4.0f * z + 64.5f) - 64);
+                            z = bh;
+                        }
+                    }
                     dl += 0.021144f * (z - dl);                  /* 150 Hz: the mud out before stage 2 */
-                    z = 2.5f * (z - 0.4f * dl) + 0.25f; TK_SOFT(z)   /* stage 2, biased */
+                    z = g2 * (z - 0.4f * dl) + b2;               /* stage 2 */
+                    if (ty == 2u) TK_HARD(z) else TK_SOFT(z)
                     dh += 0.01274f * (z - dh);                   /* 90 Hz high-pass, DC out */
-                    y = 0.8f * (z - dh) + (1.0f + bo) * sub;     /* the clean sub back in */
+                    y = o2 * (z - dh) + (1.0f + bo) * sub;       /* the clean sub back in */
                 } else y += bo * sub;
                 gp += dgp; y *= gp;                              /* Punch */
                 cl += 0.29967f * (y - cl); y += ck * (y - cl);   /* Click: 2.5 kHz high-pass added */
-                ra += y;                                         /* feeds the rumble */
                 gt += dgt; y *= gt;                              /* Decay gate */
-                rr += drr; r1 += 0.028093f * (rr - r1); r2 += 0.028093f * (r1 - r2);   /* 200 Hz x2 */
-                rg += drg; z = 2.0f * r2; TK_SOFT(z) y += rg * 0.5f * z;   /* Rumble, ducked */
                 z = 0.6666667f * y; TK_SOFT(z) y = 1.5f * lv * z;   /* output clip: 1x below ~0.5, ceiling 1.5 */
                 if (plain) { buf[i] = y; buf[i + 8] = y; }
                 else {
@@ -377,11 +376,10 @@ void TEKKICK_AUDIO_FUNC(unsigned int *ctx)
                     ga += dga; gb += dgb;
                 }
             }
-            TK_FLUSH(sub) TK_FLUSH(dl) TK_FLUSH(dh) TK_FLUSH(t1) TK_FLUSH(t2) TK_FLUSH(cl)
-            TK_FLUSH(efv) TK_FLUSH(r1) TK_FLUSH(r2)
-            s->sub = sub; s->dl = dl; s->dh = dh; s->t1 = t1; s->t2 = t2; s->cl = cl;
-            s->ef = efv; s->gp = gpn; s->gt = gtn; s->rg = rgn; s->r1 = r1; s->r2 = r2;
-            s->ra = ra;
+            TK_FLUSH(sub) TK_FLUSH(sb) TK_FLUSH(pf) TK_FLUSH(dl) TK_FLUSH(dh) TK_FLUSH(t1) TK_FLUSH(t2)
+            TK_FLUSH(cl) TK_FLUSH(efv)
+            s->sub = sub; s->sb = sb; s->pf = pf; s->dl = dl; s->dh = dh; s->t1 = t1; s->t2 = t2; s->cl = cl;
+            s->ef = efv; s->gp = gpn; s->gt = gtn;
         }
     }
     if (zon) tk_meter(s, buf);

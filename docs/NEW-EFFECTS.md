@@ -109,16 +109,21 @@ filter. This one is the static filter you ride by hand, CC or Perform: the v2.0 
 ## TEKKICK: tekno / tribe kick processor
 
 - Built 2026-11-30 (Luca: "a dedicated effect for processing tekno/tribe kicks"). fxid 504, gid 8, 9 knobs:
-  Drive, Punch, Boom, Tok, Click, Decay, Rumble, Level, Mix. ZDL 16,726 B (audio code 7,168 B).
+  Drive, Type, Punch, Boom, Tok, Click, Decay, Level, Mix.
 - Research: tribe kicks are a 909 / TR-8 (or MC-505, Electribe) driven hard, often into a mixer; the
   hardware named most is the Sherman Filterbank, then the OTO Biscuit and SPL Charisma; in the DAW
   Fruity Blood Overdrive, CamelCrusher, OTT and Decapitator. The recipe: distort, EQ, resample, repeat;
   clean mono sub; tail ends before the next hit; reverb rumble ducked under the kick.
 - Ideas taken from plugins: mono wet and techno rumble (KFXT-41), Punch / clip / sub (KNOCK), click
-  and hit threshold (Sasquatch), the rumble chain (Rumble-style: high-pass, reverb, low-pass, duck).
+  and hit threshold (Sasquatch), the rumble chain (Rumble-style: high-pass, reverb, low-pass, duck; removed in the rework below).
 - No Tune knob (Luca tunes kicks on the drum machine): Boom is a plain clean sub.
-- Rumble runs once per 8-sample block (5.5 kHz) and is interpolated back; OFF does no reverb work.
-- **Cost:** declared 40 (estimate, not measured; see the manifest). Re-measure with SYSTEM > LOAD.
+- 2026-11-30 rework (Luca: "remove rumble, add different types of drives, improve generally the sound"):
+  Rumble is gone (state TK03 -> TK04). Type picks the drive circuit, after the Saturn / Decapitator /
+  Trash menus: TAPE, TUBE (the old sound, default), CLIP, FOLD, FUZZ, BIT, each trimmed to within
+  ~1.5 dB of TUBE (tests/tekkick_sound.c checks 4 dB). Also: a 7 kHz one-pole low-pass before the drive
+  (3 kHz for TAPE) against fizz and aliasing, and the clean sub is two poles at 110 Hz instead of one at
+  90 Hz, so less knock leaks into Boom. No oversampling (CPU first).
+- **Cost:** declared 35 (estimate, not measured; see the manifest). Re-measure with SYSTEM > LOAD.
 - Tests: tests/tekkick_arena.c, tests/tekkick_sound.c (synthetic 182 BPM kick). Not pedal-tested.
 
 ## WASH: dedicated washout
