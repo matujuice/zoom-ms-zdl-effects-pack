@@ -33,8 +33,8 @@
  *   Pedal-safe rules (docs/SAFE-DSP-RULES.md): no libm, no division, no switch, no static arrays,
  *   no double.
  *
- * Cover: the envelope over one beat, filled (full = the top), with a cursor column at t (white
- * where the shape is high, black where it is low). The shape is redrawn one column a block after a
+ * Cover: the envelope over one beat as a line (full = two rows under the title, silence = the
+ * bottom row), with a dotted cursor at t (ks_wave, the ZM_WAVE override). The shape is redrawn one column a block after a
  * change, and only while the cover is on screen; frames as zdl_meter.h (15 a second at most).
  *
  * State: in the arena, header sealed (zarena.h). Validated by a magic number (change it when
@@ -56,11 +56,14 @@ extern unsigned char KS_PIC_(KBSHAPER_AUDIO_FUNC)[];       /* the cover data; th
 #define ZM_PIC KS_PIC_(KBSHAPER_AUDIO_FUNC)
 #endif
 static inline void ks_snap(void *zp);   /* the cursor needs KsState: defined below */
+static inline unsigned int ks_wave(const void *zp, unsigned int x, int p8);
+#define ZM_WAVE(z, x, p8) ks_wave((const void *)(z), x, p8)
 #define ZM_BASE(z) 128u                    /* the frame shows lv[128..255]: the shape and the cursor */
 #define ZM_SNAP(z) ks_snap((void *)(z));
 #include "kbshaper_layout.h"               /* ZM_TOP / ZM_CAP, from build.py */
 #include "../common/zdl_meter.h"
-#define KS_ROWS   (64u - ZM_TOP)           /* level = rows under the top: gain 1 = level 0 */
+#define KS_Y0     (ZM_TOP + 2u)            /* gain 1: two white rows under the title band */
+#define KS_ROWS   (63u - KS_Y0)            /* level = rows under KS_Y0: gain 0 = row 63 */
 
 #ifdef __TI_COMPILER_VERSION__
 #define KS_DO_PRAGMA(x) _Pragma(#x)
@@ -86,6 +89,7 @@ typedef struct {
     unsigned int fr;       /* 1: free running (the last trigger was the tempo's)    */
     unsigned int rd;       /* cover: next shape column to draw (128 = all drawn)    */
     unsigned int cc;       /* cover: the cursor column                              */
+    unsigned int fc;       /* cover: the cursor column of the frame being drawn     */
     float e;               /* on/off ramp 0 (off) .. 1 (on)                         */
     float rk[9];           /* the knobs' raw values u comes from                    */
     float u[9];            /* screen values                                         */
@@ -190,15 +194,25 @@ static inline float ks_g(const KsState *s, float t)
 /* the cover level of a gain: rows under the top of the meter */
 #define KS_LV(g) ((unsigned short)(int)((1.0f - (g)) * (float)KS_ROWS + 0.5f))
 
-/* at each frame start (zm_frame): the shape lv[0..127] into the shown half, the cursor on it */
+/* at each frame start (zm_frame): the shape lv[0..127] into the shown half, the cursor's column */
 static inline void ks_snap(void *zp)
 {
     ZmState *z = (ZmState *)zp;
-    const KsState *s = (const KsState *)(const void *)((const char *)z - offsetof(KsState, zm));
+    KsState *s = (KsState *)(void *)((char *)z - offsetof(KsState, zm));
     unsigned int i;
     for (i = 0u; i < 128u; i++) z->lv[128u + i] = z->lv[i];
-    i = s->cc;
-    z->lv[128u + i] = (unsigned short)((z->lv[i] < (KS_ROWS >> 1)) ? ZM_NOLV : 0u);  /* white on high, black on low */
+    s->fc = s->cc;
+}
+
+/* column x of the frame: a line from the last column's row to this one's, the cursor dotted */
+static inline unsigned int ks_wave(const void *zp, unsigned int x, int p8)
+{
+    const ZmState *z = (const ZmState *)zp;
+    const KsState *s = (const KsState *)(const void *)((const char *)z - offsetof(KsState, zm));
+    int r = (int)KS_Y0 + (int)z->lv[128u + x], q = x ? (int)KS_Y0 + (int)z->lv[127u + x] : r;
+    unsigned int b = (q < r) ? zm_span(p8, q, r + 1) : zm_span(p8, r, q + 1);
+    if (x == s->fc) b |= 0x55u & zm_span(p8, (int)KS_Y0, 64);
+    return b;
 }
 
 /* once per on-screen block: the scale once per screen visit, one shape column while some are
@@ -267,7 +281,7 @@ void KBSHAPER_AUDIO_FUNC(unsigned int *ctx)
     if (s->magic != KS_MAGIC) {
         s->e = 0.0f; s->act = 0u; s->bpm = 0.0f;
         for (i = 0; i < 9; i++) s->rk[i] = -1.0f;   /* no knob is -1: the first block works everything out */
-        zm_init(&s->zm); s->zm.by = ZM_TOP; s->rd = 0u; s->cc = 0u;   /* no box: the whole meter is the shape */
+        zm_init(&s->zm); s->zm.by = ZM_TOP; s->rd = 0u; s->cc = 0u; s->fc = 0u;   /* no box: the whole meter is the shape */
         ZA_ZERO_SEAL(s);
         s->magic = KS_MAGIC;
     }

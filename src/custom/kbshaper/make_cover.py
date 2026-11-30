@@ -1,7 +1,7 @@
 """KBShaper cover: the envelope's shape (src/custom/common/zdl_meter.h) under a 16-row title.
 
-The meter draws one beat of the volume envelope, filled (full volume = the top of the meter), with
-a cursor column running through it; kbshaper.c draws it live. Stock firmware shows frame A: the
+The meter draws one beat of the volume envelope as a line (full volume = two rows under the title,
+silence = the bottom row), with a dotted cursor running through it; kbshaper.c draws it live. Stock firmware shows frame A: the
 title over an empty meter.
 
 Run from anywhere:  py src/custom/kbshaper/make_cover.py
@@ -48,14 +48,19 @@ def env(t, k, bpm=140.0):
     return 1.0
 
 
-def shape_rows(k, cursor=None):
-    """first ink row of each column (64 = empty), as kbshaper.c draws it, cursor column inverted."""
-    rows_n = 64 - BAR
-    lv = [int((1 - env(x / 128, k)) * rows_n + 0.5) for x in range(128)]
-    rows = [BAR + v for v in lv]
-    if cursor is not None:
-        rows[cursor] = 64 if lv[cursor] < rows_n // 2 else BAR
-    return rows
+def shape_line(c, k, cursor=None):
+    """draw the envelope on canvas c as kbshaper.c ks_wave does: per column a line from the last
+    column's row to this one's, the cursor column dotted (even rows)."""
+    y0 = BAR + 2
+    rows = [y0 + int((1 - env(x / 128, k)) * (63 - y0) + 0.5) for x in range(128)]
+    for x in range(128):
+        q = rows[x - 1] if x else rows[x]
+        for y in range(min(q, rows[x]), max(q, rows[x]) + 1):
+            c.pixels[y][x] = 1
+        if x == cursor:
+            for y in range(y0, 64, 2):
+                c.pixels[y][x] = 1
+    return c
 
 
 def title():
@@ -87,7 +92,7 @@ if __name__ == "__main__":
     out.write_text(json.dumps({"name": NAME, "w": 128, "h": 64, "grid": c.pixels}))
     print("wrote", out)
     from lcd_render import sheet, save_png
-    live = cc.meter_frame(t, by, tags, shape_rows(DEF, cursor=80))      # the defaults, mid-swell
+    live = shape_line(cc.meter_frame(t, by, tags), DEF, cursor=80)     # the defaults, mid-swell
     save_png(live.pixels, str(HERE / "live_still.png"))
     sheet([c.pixels, live.pixels], str(HERE / "cover_preview.png"), cols=2)
     print("wrote", HERE / "live_still.png", "and", HERE / "cover_preview.png")

@@ -1,6 +1,6 @@
 /* KBShaper cover (src/custom/common/zdl_meter.h, shape mode): frame A is the reference picture,
  * nothing on stock firmware, off screen or with the footswitch off; on screen every frame equals the
- * reference render and encoder, at most 15 posts a second, the drawn shape is the envelope (a
+ * reference (a line, a dotted cursor) and encoder, at most 15 posts a second, the drawn shape is the envelope (a
  * double-precision port of ks_g, within one row), the cursor runs through the beat, a knob change
  * redraws the shape; preview PNGs of kicks at 140 BPM. */
 #include "stereo_entry.h"
@@ -60,15 +60,44 @@ static double env(const float *u, double t, double bpm)
     return 1.0;
 }
 
-/* the shape in lv[0..127] vs the double envelope (and its row): columns off by more than one row */
+/* the engine's last frame vs the reference: the title, then per column a line from the last
+ * column's row (TOP + level) to this one's, the cursor column dotted (even rows) */
+static int ks_matches(int *len_out)
+{
+    unsigned char raw[1024], want[1024], enc[1600];
+    int rows[128], x, y, n;
+    ZmState *z = &st()->zm;
+    if (!fw_raw(raw)) return 0;
+    for (x = 0; x < 128; x++) rows[x] = 64;
+    ref_frame(want, zm_t_blob + 2u * ZM_CAP, (int)ZM_TOP, (int)ZM_TOP, rows, 0, 0);
+    for (x = 0; x < 128; x++) {
+        int r = (int)KS_Y0 + z->lv[128 + x], q = x ? (int)KS_Y0 + z->lv[127 + x] : r;
+        for (y = (q < r ? q : r); y <= (q < r ? r : q); y++) ref_px[y][x] = 1;
+        if ((unsigned int)x == st()->fc) for (y = (int)KS_Y0; y < 64; y += 2) ref_px[y][x] = 1;
+    }
+    for (x = 0; x < 1024; x++) {
+        int b = 0, k;
+        for (k = 0; k < 8; k++) b |= ref_px[(x >> 7) * 8 + k][x & 127] << k;
+        want[x] = (unsigned char)b;
+    }
+    if (memcmp(raw, want, 1024) != 0) {
+        for (x = 0; x < 1024 && raw[x] == want[x]; x++) ;
+        printf("  first difference at raw byte %d (column %d): got %02X want %02X\n", x, x & 127, raw[x], want[x]);
+        return 0;
+    }
+    n = rle_encode(want, enc);
+    if (len_out) *len_out = (int)z->o;
+    return n == (int)z->o && memcmp(enc, z->out, (size_t)n) == 0;
+}
+
+/* the shape in lv[0..127] vs the double envelope: columns off by more than one row */
 static int shape_bad(const float *u, double bpm)
 {
     int x, bad = 0;
     for (x = 0; x < 128; x++) {
         int want = (int)floor((1.0 - env(u, x / 128.0, bpm)) * (double)KS_ROWS + 0.5), got = (int)st()->zm.lv[x];
-        int r = (int)zm_row(&st()->zm, (unsigned short)got);
-        if (got < want - 1 || got > want + 1 || r != (int)ZM_TOP + got) {
-            if (!bad) printf("  column %d: level %d (row %d), want %d\n", x, got, r, want);
+        if (got < want - 1 || got > want + 1 || (int)KS_Y0 + got > 63) {
+            if (!bad) printf("  column %d: level %d, want %d\n", x, got, want);
             bad++;
         }
     }
@@ -108,7 +137,7 @@ int main(void)
         seen[st()->cc & 127u] = 1;
         if (zm_t_posts != p0) {
             if (zm_t_info[5] == before) { CHECK(0, "post without a pointer swap"); break; }
-            if (!frame_matches(udef, &len)) { CHECK(0, "frame %u differs from the reference", zm_t_posts); break; }
+            if (!ks_matches(&len)) { CHECK(0, "frame %u differs from the reference", zm_t_posts); break; }
             if (len > maxlen) maxlen = len;
         }
     }
@@ -129,7 +158,7 @@ int main(void)
         posts = zm_t_posts;
         for (i = 0; i < 2000 && zm_t_posts == posts; i++) run_blocks(u, 1, -0.7f);   /* one frame: up to 15 a second */
         if (shape_bad(u, 140.0)) { CHECK(0, "shape %d differs (u %g %g %g %g %g %g %g)", g, u[0], u[1], u[2], u[3], u[4], u[5], u[6]); break; }
-        if (!frame_matches(u, &len)) { CHECK(0, "frame after knob set %d differs", g); break; }
+        if (!ks_matches(&len)) { CHECK(0, "frame after knob set %d differs", g); break; }
     }
 
     /* footswitch off: no posts */
@@ -149,7 +178,7 @@ int main(void)
         run_blocks(u, 5512 + 1100, -0.7f);
         posts = zm_t_posts;
         for (i = 0; i < 2000 && zm_t_posts == posts; i++) run_blocks(u, 1, -0.7f);   /* compare a frame just posted */
-        CHECK(frame_matches(u, 0), "preview %d frame differs", g);
+        CHECK(ks_matches(0), "preview %d frame differs", g);
         preview(nm[g]);
     }
     printf(fails ? "\n%d FAILED\n" : "\nall ok\n", fails);
