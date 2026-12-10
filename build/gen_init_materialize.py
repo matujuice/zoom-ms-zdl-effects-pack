@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Assemble build/init_materialize.asm and emit the byte templates linker.py uses.
+"""Assemble build/init_materialize.asm and build/zdl_runtime.asm and emit the
+byte templates linker.py uses.
 
 The `_init` that materializes params on load is written in assembly (see the
 header of init_materialize.asm for why it exists and why it looks like that),
@@ -17,6 +18,7 @@ ready to paste -- or write it back into linker.py with --write.
 
 from __future__ import annotations
 import argparse
+import os
 import re
 import struct
 import subprocess
@@ -26,13 +28,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 ASM = ROOT / "init_materialize.asm"
+RUNTIME_ASM = ROOT / "zdl_runtime.asm"
 LINKER = ROOT / "linker.py"
 
-TI_ROOT = Path("/Applications/ti/ti-cgt-c6000_8.5.0.LTS")
+# Same search order as the effects' build.py files.
+TI_ROOT = next((p for p in [Path(os.environ.get("TI_CGT_ROOT", "")),
+                            Path.home() / "Downloads" / "ti-cgt-c6000_8.5.0.LTS",
+                            Path("C:/ti/ti-cgt-c6000_8.5.0.LTS"),
+                            Path("/Applications/ti/ti-cgt-c6000_8.5.0.LTS")]
+                if (p / "bin").is_dir()), Path("/Applications/ti/ti-cgt-c6000_8.5.0.LTS"))
 # The cl6x driver, not asm6x directly: invoked on its own, asm6x exits 0 and
 # silently writes nothing, which is a memorable half hour. cl6x -c assembles a
 # .asm the same way the rest of the pack builds C.
-ASM6X = TI_ROOT / "bin" / "cl6x"
+ASM6X = TI_ROOT / "bin" / ("cl6x.exe" if (TI_ROOT / "bin" / "cl6x.exe").exists() else "cl6x")
 
 # The chunks, in the order they appear, delimited by these symbols. The last
 # entry is the end marker and produces no chunk of its own.
@@ -42,6 +50,22 @@ BOUNDARIES = [
     ("_INIT_MAT_EPILOGUE",   "_zdl_init_epilogue"),
     (None,                   "_zdl_init_end"),
 ]
+RUNTIME_BOUNDARIES = [
+    ("_ZDL_DLL",  "_zdl_dll"),
+    ("_ZDL_ONF",  "_zdl_onf"),
+    ("_ZDL_EDIT", "_zdl_edit"),
+    (None,        "_zdl_end"),
+]
+# Immediate-patch sites, as byte offsets from the start of their chunk.
+RUNTIME_PATCH_SITES = {
+    "dll_count":   ("_zdl_dll",  "_zdl_dll_count"),
+    "dll_desc_lo": ("_zdl_dll",  "_zdl_dll_desc_lo"),
+    "dll_desc_hi": ("_zdl_dll",  "_zdl_dll_desc_hi"),
+    "dll_info_lo": ("_zdl_dll",  "_zdl_dll_info_lo"),
+    "dll_info_hi": ("_zdl_dll",  "_zdl_dll_info_hi"),
+    "edit_knob":   ("_zdl_edit", "_zdl_edit_knob"),
+    "edit_param":  ("_zdl_edit", "_zdl_edit_param"),
+}
 
 
 def _read_elf_sections(blob: bytes) -> dict:
@@ -87,16 +111,16 @@ def _symbols(blob: bytes, sections: dict) -> dict:
     return out
 
 
-def build_chunks() -> dict[str, bytes]:
+def build_chunks(asm: Path = ASM, boundaries=BOUNDARIES, sites=None):
     if not ASM6X.exists():
         raise SystemExit(f"TI assembler not found at {ASM6X}")
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
-        obj = td / (ASM.stem + ".obj")
+        obj = td / (asm.stem + ".obj")
         # -mv6740: C674x, matching the rest of the pack. The driver writes
         # <stem>.obj into the working directory, so run it in the temp dir.
         proc = subprocess.run(
-            [str(ASM6X), "-mv6740", "-c", str(ASM)],
+            [str(ASM6X), "-mv6740", "-c", str(asm)],
             capture_output=True, text=True, cwd=td)
         if proc.returncode != 0:
             sys.stderr.write(proc.stdout + proc.stderr)
@@ -110,16 +134,16 @@ def build_chunks() -> dict[str, bytes]:
         raise SystemExit("no .text in assembler output")
     body = blob[text["offset"]:text["offset"] + text["size"]]
 
-    missing = [s for _, s in BOUNDARIES if s not in syms]
+    missing = [s for _, s in boundaries if s not in syms]
     if missing:
         raise SystemExit(f"missing symbols in assembler output: {missing}")
 
-    addrs = [syms[s][0] for _, s in BOUNDARIES]
+    addrs = [syms[s][0] for _, s in boundaries]
     if addrs != sorted(addrs):
         raise SystemExit(f"chunk symbols are out of order: {addrs}")
 
     chunks: dict[str, bytes] = {}
-    for i, (const, symbol) in enumerate(BOUNDARIES[:-1]):
+    for i, (const, symbol) in enumerate(boundaries[:-1]):
         start, end = addrs[i], addrs[i + 1]
         # Every chunk must START on a 32-byte fetch-packet boundary, or the
         # ADDKPC in the call block returns to the wrong place. That part the
@@ -136,7 +160,14 @@ def build_chunks() -> dict[str, bytes]:
         if len(data) % 32:
             data += b"\0" * (32 - len(data) % 32)
         chunks[const] = data
-    return chunks
+    if sites is None:
+        return chunks
+    offs = {}
+    for key, (base, site) in sites.items():
+        if site not in syms:
+            raise SystemExit(f"missing patch symbol {site}")
+        offs[key] = syms[site][0] - syms[base][0]
+    return chunks, offs
 
 
 def main() -> int:
@@ -163,18 +194,29 @@ def main() -> int:
         raise SystemExit("branch placeholder no longer targets the block start")
     print("\npatch site OK: PC-relative B.S2 at +0x20")
 
+    runtime, sites = build_chunks(RUNTIME_ASM, RUNTIME_BOUNDARIES, RUNTIME_PATCH_SITES)
+    for name, data in runtime.items():
+        print(f"{name}: {len(data)} bytes ({len(data)//32} packet(s))")
+        print(f'    "{data.hex()}"')
+    print(f"_ZDL_PATCH = {sites!r}")
+    chunks.update(runtime)
+
     if not args.write:
         print("\n(run with --write to update linker.py)")
         return 0
 
-    src = LINKER.read_text()
+    src = LINKER.read_text(encoding="utf-8")
     for name, data in chunks.items():
         pat = re.compile(rf'{re.escape(name)} = bytes\.fromhex\(\s*"[0-9a-f"\s]*?"\s*\)',
                          re.MULTILINE)
         if not pat.search(src):
             raise SystemExit(f"could not find {name} assignment in linker.py")
         src = pat.sub(f'{name} = bytes.fromhex(\n    "{data.hex()}")', src, count=1)
-    LINKER.write_text(src)
+    pat = re.compile(r"_ZDL_PATCH = \{[^}]*\}")
+    if not pat.search(src):
+        raise SystemExit("could not find _ZDL_PATCH assignment in linker.py")
+    src = pat.sub(lambda _: f"_ZDL_PATCH = {sites!r}", src, count=1)
+    LINKER.write_text(src, encoding="utf-8")
     print(f"\nwrote {len(chunks)} template(s) into {LINKER}")
     return 0
 

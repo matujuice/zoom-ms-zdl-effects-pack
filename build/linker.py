@@ -9,8 +9,8 @@ without hardware proof**.
 The linker:
   1. Parses a TI C6000 relocatable ELF (`.obj`).
   2. Lays out a complete ZDL ELF in memory:
-       .text  @ 0x00000000   audio func + .text from .obj + divf RTS +
-                             NOP_RETURN stub + Dll_<Name> entry
+       .text  @ 0x00000000   audio func + .text from .obj + onf/edit
+                             handlers + NOP_RETURN stub + Dll_<Name> entry
        .const @ 0x80000000   picture + descriptor table + effectTypeImageInfo
        .fardata immediately after .const   KNOB_INFO + plugin's far statics
   3. Resolves all symbol relocations from the .obj.
@@ -256,41 +256,6 @@ class LinkerConfig:
     max_fardata_bytes: int = 512
     allow_large_fardata: bool = False
 
-    # Path to extracted __c6xabi_divf RTS code (640 bytes).
-    divf_rts_path: Optional[str | os.PathLike] = None
-
-    # Path to LineSel handler blob (480 bytes: onf + edit_a + edit_b + init
-    # + __call_stub + RTS helpers, copied verbatim from LineSel's .text).
-    # The blob provides real edit/onf handlers that read knob values from
-    # the host runtime and write into params[5], params[6], params[0].
-    # Without this, NOP_RETURN handlers are used and params[] stays
-    # uninitialised. When set, handler_funcs maps logical names to byte
-    # offsets within the blob: defaults match LineSel's layout.
-    handler_blob_path: Optional[str | os.PathLike] = None
-    handler_funcs: dict[str, int] = field(default_factory=lambda: {
-        "onf":        0x000,   # OnOff toggle: writes params[0]
-        "knob1_edit": 0x060,   # writes params[5] (knob_id=2)
-        "knob2_edit": 0x0AC,   # writes params[6] (knob_id=3)
-        "init":       0x0F8,   # has unresolved Coe-table refs; do NOT use
-        "call_stub":  0x140,   # __c6xabi_call_stub — cl6x emits indirect
-                               # calls through this when a function-pointer
-                               # call needs register-bank switching, e.g.
-                               # the Taylor-expansion thunks in TapeHack
-        # 0x180  Dll_LineSel  — DEAD code, has stale relocs; never called
-        "pop_rts":    0x1A0,   # __c6xabi_pop_rts (32 bytes)
-        "push_rts":   0x1C0,   # __c6xabi_push_rts (32 bytes)
-    })
-
-    # Path to AIR knob3-edit blob (76 bytes, self-contained, 0 relocs).
-    # Extracted from MS-70CDR_AIR.ZDL's `Fx_REV_Air_mix_edit` — the third
-    # of three knobs in AIR. Hardcodes knob_id=4 and writes params[7].
-    # Used when a plugin has a 3rd parameter. Knobs 4..9 fall back to
-    # NOP_RETURN: no stock effect with >3 knobs has self-contained edit
-    # handlers (LO-FI Dly's all reference effect-specific lookup tables),
-    # so whether they update params[] is the open hardware question
-    # tracked in ABI.md §5.3.b.
-    knob3_blob_path: Optional[str | os.PathLike] = None
-
     # Audio-NOP override. When True, the audio function's first 32 bytes
     # are replaced with a canonical B B3 + delay-slot NOP sequence after
     # linking. Useful as a smoke test: lets the firmware exercise the UI
@@ -300,16 +265,10 @@ class LinkerConfig:
     # Stock effects measure about 100 cycles per unit (M0 probe, docs/STEREO.md).
     dsp_cost: float = 20.0
 
-    # Diagnostic override. Normal builds prefer object-defined edit
-    # handlers when present, because those are the only way knobs 3..9
-    # can write real params. Set False to force blob/NOP handlers and
-    # isolate whether a custom handler freezes during firmware init.
+    # When True, an object-defined <audio>_<Param>_edit replaces the
+    # linker's generated handler for that knob (from object_edit_start_index,
+    # zero-based). Every pack effect sets False and uses the generated ones.
     use_object_edit_handlers: bool = True
-
-    # Zero-based first parameter index allowed to use object-defined edit
-    # handlers. This lets a plugin use the stock-proven LineSel/AIR
-    # handlers for knobs 1-3 and custom generated handlers only for later
-    # pages while we harden handler synthesis.
     object_edit_start_index: int = 0
 
     # Experimental init path. Stock init handlers appear to materialize
@@ -317,14 +276,6 @@ class LinkerConfig:
     # user edits. Leave disabled unless a port provides a known-small init
     # shim and needs load/reload parameter materialization.
     use_object_init_handler: bool = False
-
-    # Hardware-safe handler synthesis. Instead of compiling inline asm,
-    # clone the complete LineSel handler blob for each requested knob so
-    # the handler's relative calls to its local __c6xabi_call_stub remain
-    # exactly stock-shaped. Only two compact MVK immediates are patched:
-    # the host knob id and params[] byte offset.
-    synthesize_linesel_edit_handlers: bool = False
-    synth_edit_start_index: int = 2
 
     # Emit an _init that calls every edit handler, so params[5..N] hold the
     # patch's saved values from the first audio block instead of zeros. Without
@@ -370,12 +321,7 @@ class LinkerConfig:
                 f"knob_positions has {len(self.knob_positions)} entries; "
                 f"need {n_visible} (= min(3, n_params))"
             )
-        if self.divf_rts_path is None:
-            self.divf_rts_path = Path(__file__).resolve().parent / "divf_rts.bin"
-        if self.handler_blob_path is None:
-            self.handler_blob_path = Path(__file__).resolve().parent / "linesel_handlers.bin"
-        if self.knob3_blob_path is None:
-            self.knob3_blob_path = Path(__file__).resolve().parent / "air_knob3_edit.bin"
+
 
 
 # ---------------------------------------------------------------------------
@@ -453,7 +399,7 @@ class ObjFile:
         # TI cl6x emits SHT_RELA when any reloc has a non-zero addend (e.g.
         # `previousSampleR @ +4`), and falls back to SHT_REL when all addends
         # are zero. We have to handle both — if we silently skip SHT_REL,
-        # external calls (__c6xabi_divf, push_rts, pop_rts) link as
+        # external calls link as
         # jumps-to-zero and crash the DSP at first audio callback.
         self.relocs: dict[int, list[dict]] = {}
         for s in self.sections:
@@ -744,51 +690,6 @@ def _build_image_info(
 _KNOB_INFO = struct.pack('<6I', 20, 15, 11, 0, 2, 0)
 
 
-_COMPACT_MVK_S1_A4 = {
-    20: 0x9212,
-    24: 0x1A12,
-    28: 0x9A12,
-    32: 0x0232,
-    36: 0x8232,
-    40: 0x0A32,
-    44: 0x8A32,
-    48: 0x1232,
-    52: 0x9232,
-}
-
-_COMPACT_MVK_L2_B4 = {
-    2: 0x4627,
-    3: 0x6627,
-    4: 0x8627,
-    5: 0xA627,
-    6: 0xC627,
-    7: 0xE627,
-    8: 0x0E27,
-    9: 0x2E27,
-    10: 0x4E27,
-}
-
-
-def _patch_linesel_knob_clone(blob: bytes, knob_id: int, param_byte_off: int) -> bytes:
-    """Clone LineSel's known-good knob1 handler block and retarget it.
-
-    The returned blob is a full linesel_handlers.bin-sized block. Its
-    handler lives at +0x60 and calls the cloned call_stub at +0x140, so no
-    branch relocation/encoding changes are needed.
-    """
-    if param_byte_off not in _COMPACT_MVK_S1_A4:
-        raise ValueError(f"no compact MVK.S1 A4 encoding for byte offset {param_byte_off}")
-    if knob_id not in _COMPACT_MVK_L2_B4:
-        raise ValueError(f"no compact MVK.L2 B4 encoding for knob id {knob_id}")
-    out = bytearray(blob)
-    # LineSel knob1 handler starts at +0x60. At +0x10 it has:
-    #   MVK.L2 <knob_id>,B4
-    _p16(out, 0x60 + 0x10, _COMPACT_MVK_L2_B4[knob_id])
-    # At +0x44 it has:
-    #   MVK.S1 <param_byte_off>,A4
-    _p16(out, 0x60 + 0x44, _COMPACT_MVK_S1_A4[param_byte_off])
-    return bytes(out)
-
 # Stock 3-knob effects all export a local coefficient-table object before
 # the UI/descriptor symbols. Simple test effects do not need coefficients,
 # but keeping a zero-filled table preserves the stock local-symbol shape
@@ -870,63 +771,68 @@ def _init_materialize_body(handler_vas: list[int], init_va: int) -> bytes:
     return bytes(out)
 
 # ---------------------------------------------------------------------------
-# Dll_<Name> entry function  [v1-empirical]
+# Dll_<Name> entry, OnOff handler and knob edit handler
 #
-# 200-byte copy of NoiseGate's Dll function with 4 reloc points repatched
-# to point at our descriptor table + effectTypeImageInfo. The first compact
-# MVK writes the descriptor entry count into the host output struct:
-#   OnOff + effect-name self-entry + user params.
+# Our own code, from build/zdl_runtime.asm via build/gen_init_materialize.py.
+# Earlier builds copied these from stock ZDLs; the firmware-facing behaviour is
+# the same (see the .asm header). _ZDL_PATCH holds the byte offsets of the
+# 32-bit MVK/MVKL/MVKH whose 16-bit immediate the linker fills in.
 #
-# An earlier 32-byte attempt patterned after LOFIDLY's Dll caused
-# inconsistent FX-select freezes. NoiseGate boots cleanly. Why this body
-# specifically works isn't understood — leave it alone.
+# The Dll entry stays 200 bytes, zero (NOP) padded: a 32-byte Dll once caused
+# FX-select freezes and the 200-byte one never has. Why is not understood.
 # ---------------------------------------------------------------------------
 
-_DLL_WORDS = [
-    0x842621EF,
-    0x0001AC2A,  # +0x04: MVK.S2  lo(desc), B0    ← ABS_L16 reloc
-    0x0080DC29,  # +0x08: MVK.S1  lo(info), A1    ← ABS_L16 reloc
-    0x0040006B,  # +0x0C: MVKH.S2 hi(desc), B0    ← ABS_H16 reloc
-    0x30040204,
-    0x00C00068,  # +0x14: MVKH.S1 hi(info), A1    ← ABS_H16 reloc
-    0x00904274, 0xE2200202, 0x00903D5B, 0x00903D59, 0x19760032, 0x00909BF9,
-    0x00043D73, 0x51002040, 0x02100CE3, 0xE0800010, 0x40002943, 0x030018F0,
-    0x011099FB, 0xC5621836, 0x00000C12, 0x4100A35B, 0x608808F3, 0xE10000C0,
-    0x610829A1, 0x00000812, 0x621029A3, 0x52109B31, 0x00000810, 0x521029A3,
-    0x62109B31, 0x0100E8DB, 0x0080E9C3, 0x00000410, 0x6080A35B, 0x22109979,
-    0x200029C3, 0x00000413, 0x00000001, 0x00000000, 0x22109979, 0x200029C3,
-    0x4087E05B, 0x40000012,
-    0x000C0362,  # +0xB0: B B3 (canonical return)
-    0x92100CE1, 0x8200A358, 0x921009E0, 0x92104840, 0x00002000,
-]
-_DLL_RELA_OFFSETS = [
-    (0x04, RT_ABS_L16, 'desc'),
-    (0x08, RT_ABS_L16, 'info'),
-    (0x0C, RT_ABS_H16, 'desc'),
-    (0x14, RT_ABS_H16, 'info'),
-]
+_ZDL_DLL = bytes.fromhex(
+    "280000002a0000006a000000280080006800800062030c0034021000762210007442900000200000000000000000000000000000000000000000000000000000")
+_ZDL_ONF = bytes.fromhex(
+    "f694bc01f4623c05f442bc05d80f100566e22b00640228026422a8052a00000200400000620300006281830166e22800d80f90005aa300026ac01f82d80f2c022833330368182203e4623c05e442bc05e692bc01006000006203000000800000")
+_ZDL_EDIT = bytes.fromhex(
+    "f694bc01f4623c05f442bc05d80f100566e22b00640228026422a8052a00000200400000620300006281830166a22a00d80f10042800000268e01f025aa30002a84b00035aa30003620300006281840166e22800da1f100228008002786015022833330368182203e4623c05e442bc05e692bc01006000006203000000800000")
+_ZDL_PATCH = {'dll_count': 0, 'dll_desc_lo': 4, 'dll_desc_hi': 8, 'dll_info_lo': 12, 'dll_info_hi': 16, 'edit_knob': 28, 'edit_param': 88}
+DLL_SIZE = 200
 
 
-def _encode_compact_mvk_l1_a0(value: int) -> int:
-    """Return compact `MVK.L1 value,A0` encoding for small non-negative ints."""
-    if value < 0 or value > 31:
-        raise ValueError(f"DLL descriptor count {value} out of compact MVK range")
-    # Observed stock encodings:
-    #   4 -> 0x8426 (NoiseGate, 2 user params)
-    #   5 -> 0xA426 (Exciter/OptComp, 3 user params)
-    #   9 -> 0x2C26 (GraphicEQ, 7 user params)
-    hi = ((value & 0x7) << 5) | ((value >> 3) << 3) | 0x04
-    return (hi << 8) | 0x26
+def _patch_imm16(code: bytearray, off: int, value: int) -> None:
+    w = struct.unpack_from('<I', code, off)[0] & ~(0xFFFF << 7)
+    struct.pack_into('<I', code, off, w | ((value & 0xFFFF) << 7))
 
 
 def _build_dll(desc_entry_count: int) -> bytes:
-    code = bytearray()
-    words = list(_DLL_WORDS)
-    words[0] = (words[0] & 0x0000FFFF) | (_encode_compact_mvk_l1_a0(desc_entry_count) << 16)
-    for w in words:
-        code.extend(struct.pack('<I', w))
-    assert len(code) == 200
+    if not 0 <= desc_entry_count < 0x8000:
+        raise ValueError(f"descriptor count {desc_entry_count} out of MVK range")
+    code = bytearray(_ZDL_DLL.ljust(DLL_SIZE, bytes(1)))
+    _patch_imm16(code, _ZDL_PATCH['dll_count'], desc_entry_count)
     return bytes(code)
+
+
+def _build_edit(knob_id: int, param_byte_off: int) -> bytes:
+    code = bytearray(_ZDL_EDIT)
+    _patch_imm16(code, _ZDL_PATCH['edit_knob'], knob_id)
+    _patch_imm16(code, _ZDL_PATCH['edit_param'], param_byte_off)
+    return bytes(code)
+
+
+def _uleb(v: int) -> bytes:
+    out = bytearray()
+    while True:
+        out.append((v & 0x7F) | (0x80 if v > 0x7F else 0))
+        v >>= 7
+        if not v:
+            return bytes(out)
+
+
+def _attr_subsection(vendor: str, tags: list[tuple[int, int | str]]) -> bytes:
+    """One ELF build-attributes vendor subsection holding a Tag_File block."""
+    body = b"".join(_uleb(t) + (v.encode() + bytes(1) if isinstance(v, str) else _uleb(v))
+                    for t, v in tags)
+    file_block = bytes([1]) + struct.pack('<I', 5 + len(body)) + body
+    name = vendor.encode() + bytes(1)
+    return struct.pack('<I', 4 + len(name) + len(file_block)) + name + file_block
+
+
+_C6XABI_ATTRIBUTES = b"A" + _attr_subsection("TI", [
+    (5, "Linker"), (8, 8), (10, 4), (12, 8), (256, 8), (258, 2), (260, 2), (270, 2), (272, 3),
+]) + _attr_subsection("c6xabi", [(4, 8), (6, 1)])   # Tag_ISA = C674x, Tag_ABI_wchar_t = 16-bit
 
 
 # ---------------------------------------------------------------------------
@@ -962,47 +868,17 @@ def link(cfg: LinkerConfig) -> None:
 
     object_symbol_names = {sym['name'] for sym in obj.symbols if sym['name']}
 
-    # ----- Load divf RTS -----
-    divf_code = Path(cfg.divf_rts_path).read_bytes()
-
-    # ----- Load handler blob (or fall back to NOP_RETURN handlers) -----
-    handler_blob = b""
-    handler_va: dict[str, int] = {}                              # filled below
-    handler_path = Path(cfg.handler_blob_path) if cfg.handler_blob_path else None
-    use_real_handlers = handler_path is not None and handler_path.exists()
-    if use_real_handlers:
-        handler_blob = handler_path.read_bytes()
-        print(f"  handlers: {handler_path.name} ({len(handler_blob)} bytes)")
-
-    # ----- Build LineSel-cloned synthetic edit handlers -----
-    synth_handler_blob = b""
-    synth_handler_vas_by_param: dict[int, int] = {}
-    synth_specs: list[tuple[int, int, int]] = []
-    if cfg.synthesize_linesel_edit_handlers:
-        if not use_real_handlers:
-            raise RuntimeError("LineSel handler synthesis requires handler_blob_path")
-        for i in range(len(cfg.params)):
-            if i >= cfg.synth_edit_start_index:
-                synth_specs.append((i, i + 2, 20 + i * 4))
-        if synth_specs:
-            synth_parts = [
-                _patch_linesel_knob_clone(handler_blob, knob_id, param_off)
-                for _, knob_id, param_off in synth_specs
-            ]
-            synth_handler_blob = b"".join(synth_parts)
-            print(
-                f"  synth:   {len(synth_specs)} LineSel-cloned edit handler(s) "
-                f"({len(synth_handler_blob)} bytes)"
-            )
-
-    # ----- Load AIR knob3 blob (used when len(params) >= 3) -----
-    knob3_blob = b""
-    knob3_path = Path(cfg.knob3_blob_path) if cfg.knob3_blob_path else None
-    use_knob3 = (knob3_path is not None and knob3_path.exists()
-                 and len(cfg.params) >= 3)
-    if use_knob3:
-        knob3_blob = knob3_path.read_bytes()
-        print(f"  knob3:    {knob3_path.name} ({len(knob3_blob)} bytes)")
+    # ----- Own handlers: OnOff + one edit handler per knob -----
+    # Knob i (0-based) reads host control i + 2 and writes params[5 + i].
+    # An object-defined <audio>_<Param>_edit replaces the generated one when
+    # use_object_edit_handlers allows it.
+    gen_edit_params = [
+        i for i, param in enumerate(cfg.params)
+        if not (cfg.use_object_edit_handlers and i >= cfg.object_edit_start_index
+                and f"{cfg.audio_func_name}_{param.name.replace(' ', '')}_edit"
+                in object_symbol_names)
+    ]
+    handler_code = _ZDL_ONF + b"".join(_build_edit(i + 2, 20 + 4 * i) for i in gen_edit_params)
 
     # ----- Screen image -----
     pic_data = bytearray(cfg.screen_image or make_text_screen(cfg.effect_name))
@@ -1041,13 +917,7 @@ def link(cfg: LinkerConfig) -> None:
     TEXT_ORIG_OFF   = AUDIO_PAD
     TEXT_ORIG_SIZE  = text_sec['size'] if text_sec else 0
     HANDLER_OFF     = _align_up(TEXT_ORIG_OFF + TEXT_ORIG_SIZE, 32)
-    HANDLER_SIZE    = len(handler_blob)
-    SYNTH_OFF       = _align_up(HANDLER_OFF + HANDLER_SIZE, 32)
-    SYNTH_SIZE      = len(synth_handler_blob)
-    KNOB3_OFF       = _align_up(SYNTH_OFF + SYNTH_SIZE, 32)
-    KNOB3_SIZE      = len(knob3_blob)
-    DIVF_OFF        = _align_up(KNOB3_OFF + KNOB3_SIZE, 32)
-    DIVF_SIZE       = len(divf_code)
+    HANDLER_SIZE    = len(handler_code)
 
     # NOP_RETURN stubs — we need one PER NOP'd-handler-role so each
     # named dynsym entry (Fx_FLT_<Name>_init, Fx_FLT_<Name>_KnobN_edit
@@ -1058,35 +928,11 @@ def link(cfg: LinkerConfig) -> None:
     # affected entry from the edit-mode list (verified hardware test
     # 2026-05-11 with HELLO).
     #
-    # Pre-count NOP roles: init (always NOP), plus one per knob that
-    # falls back to NOP_RETURN.
-    use_real_knob1    = use_real_handlers and "knob1_edit" in cfg.handler_funcs and len(cfg.params) >= 1
-    use_real_knob2    = use_real_handlers and "knob2_edit" in cfg.handler_funcs and len(cfg.params) >= 2
-    use_real_knob3    = use_knob3       and len(cfg.params) >= 3
-    nop_knob_count    = sum(1 for i in range(len(cfg.params))
-                            if not (
-                                (
-                                    cfg.synthesize_linesel_edit_handlers
-                                    and i >= cfg.synth_edit_start_index
-                                ) or
-                                (
-                                    cfg.use_object_edit_handlers
-                                    and i >= cfg.object_edit_start_index
-                                    and f"{cfg.audio_func_name}_{cfg.params[i].name.replace(' ', '')}_edit"
-                                    in object_symbol_names
-                                ) or
-                                (i == 0 and use_real_knob1) or
-                                (i == 1 and use_real_knob2) or
-                                (i == 2 and use_real_knob3)
-                            ))
-
-    nop_onf_needed    = 1 if (not use_real_handlers or "onf" not in cfg.handler_funcs) else 0
+    # Only the init role can still need one.
     object_init_name  = f"{cfg.audio_func_name}_init"
     use_object_init   = cfg.use_object_init_handler and object_init_name in object_symbol_names
-    NOP_RETURN_COUNT  = (0 if use_object_init else 1) + nop_knob_count + nop_onf_needed
-    if NOP_RETURN_COUNT == 0:
-        NOP_RETURN_COUNT = 1
-    NOP_RET_OFF       = _align_up(DIVF_OFF + DIVF_SIZE, 32)
+    NOP_RETURN_COUNT  = 1
+    NOP_RET_OFF       = _align_up(HANDLER_OFF + HANDLER_SIZE, 32)
     NOP_RET_STUB_SIZE = 32
     NOP_RET_SIZE      = NOP_RET_STUB_SIZE * NOP_RETURN_COUNT
     # Reserved before the handler VAs are known: the SIZE only depends on the
@@ -1100,19 +946,12 @@ def link(cfg: LinkerConfig) -> None:
                          + len(_INIT_MAT_EPILOGUE)
                          if cfg.materialize_init else 0)
     DLL_OFF           = INIT_MAT_OFF + INIT_MAT_SIZE
-    DLL_SIZE          = 200
     TEXT_TOTAL        = _align_up(DLL_OFF + DLL_SIZE, 32)
 
     print(f"\n  .text layout:")
     print(f"    audio    @ 0x{AUDIO_OFF:04X}  ({audio_sec['size']} → padded {AUDIO_PAD})")
     print(f"    text     @ 0x{TEXT_ORIG_OFF:04X}  ({TEXT_ORIG_SIZE})")
-    if HANDLER_SIZE:
-        print(f"    handlers @ 0x{HANDLER_OFF:04X}  ({HANDLER_SIZE})")
-    if SYNTH_SIZE:
-        print(f"    synth    @ 0x{SYNTH_OFF:04X}  ({SYNTH_SIZE})")
-    if KNOB3_SIZE:
-        print(f"    knob3    @ 0x{KNOB3_OFF:04X}  ({KNOB3_SIZE})")
-    print(f"    divf     @ 0x{DIVF_OFF:04X}  ({DIVF_SIZE})")
+    print(f"    handlers @ 0x{HANDLER_OFF:04X}  ({HANDLER_SIZE}: onf + {len(gen_edit_params)} edit)")
     print(f"    nop_ret  @ 0x{NOP_RET_OFF:04X}  ({NOP_RETURN_COUNT} × 32-byte stubs)")
     if INIT_MAT_SIZE:
         print(f"    init_mat @ 0x{INIT_MAT_OFF:04X}  ({INIT_MAT_SIZE}) — materializes params on load")
@@ -1124,13 +963,7 @@ def link(cfg: LinkerConfig) -> None:
     out_text[AUDIO_OFF:AUDIO_OFF + audio_sec['size']] = audio_sec['data']
     if text_sec and TEXT_ORIG_SIZE:
         out_text[TEXT_ORIG_OFF:TEXT_ORIG_OFF + TEXT_ORIG_SIZE] = text_sec['data']
-    if HANDLER_SIZE:
-        out_text[HANDLER_OFF:HANDLER_OFF + HANDLER_SIZE] = handler_blob
-    if SYNTH_SIZE:
-        out_text[SYNTH_OFF:SYNTH_OFF + SYNTH_SIZE] = synth_handler_blob
-    if KNOB3_SIZE:
-        out_text[KNOB3_OFF:KNOB3_OFF + KNOB3_SIZE] = knob3_blob
-    out_text[DIVF_OFF:DIVF_OFF + DIVF_SIZE] = divf_code
+    out_text[HANDLER_OFF:HANDLER_OFF + HANDLER_SIZE] = handler_code
     # Emit NOP_RETURN_COUNT distinct 32-byte stubs (each is the same byte
     # sequence — `B B3` + delay-slot NOPs — but they live at distinct
     # VAs so different roles using NOP_RETURN don't collide in va_to_idx).
@@ -1139,17 +972,10 @@ def link(cfg: LinkerConfig) -> None:
         out_text[stub_off:stub_off + NOP_RET_STUB_SIZE] = _NOP_RETURN
     out_text[DLL_OFF:DLL_OFF + DLL_SIZE] = _build_dll(2 + len(cfg.params))
 
-    # Resolve handler VAs (one per logical name)
-    if use_real_handlers:
-        for name, off in cfg.handler_funcs.items():
-            handler_va[name] = TEXT_VA + HANDLER_OFF + off
-    if synth_specs:
-        for clone_idx, (param_idx, _knob_id, _param_off) in enumerate(synth_specs):
-            synth_handler_vas_by_param[param_idx] = (
-                TEXT_VA + SYNTH_OFF + clone_idx * len(handler_blob) + 0x60
-            )
-    if use_knob3:
-        handler_va["knob3_edit"] = TEXT_VA + KNOB3_OFF
+    # Handler VAs: onf first, then the generated edit handlers in knob order.
+    onf_va = TEXT_VA + HANDLER_OFF
+    gen_edit_va = {i: onf_va + len(_ZDL_ONF) + k * len(_ZDL_EDIT)
+                   for k, i in enumerate(gen_edit_params)}
 
     # ----- Map .obj sections to VAs -----
     section_va: dict[int, int] = {
@@ -1199,45 +1025,18 @@ def link(cfg: LinkerConfig) -> None:
         next_nop_stub[0] += 1
         return va
 
-    onf_va  = handler_va["onf"] if "onf" in handler_va else _alloc_nop_va()
     init_va = (
         obj_symbol_va[object_init_name]
         if use_object_init
         else _alloc_nop_va()
     )
 
-    # Per-knob edit handlers.
-    #   knob 1 → LineSel knob1_edit (if blob present)
-    #   knob 2 → LineSel knob2_edit (if blob present)
-    #   knob 3 → AIR knob3 blob (legacy fallback only; it is not
-    #            portable to every plugin context)
-    #   synthesized LineSel clones / object-defined handlers can override
-    #   this before falling back to blob/NOP handlers.
-    edit_keys = ["knob1_edit", "knob2_edit", "knob3_edit"]
-    knob_edit_vas: list[int] = []
-    n_nop_handlers = 0
-    for i, param in enumerate(cfg.params):
-        p_name = param.name.replace(' ', '')
-        obj_edit_name = f"{cfg.audio_func_name}_{p_name}_edit"
-        key = edit_keys[i] if i < len(edit_keys) else None
-        real_va = synth_handler_vas_by_param.get(i)
-        if real_va is None:
-            real_va = (
-                obj_symbol_va.get(obj_edit_name)
-                if cfg.use_object_edit_handlers and i >= cfg.object_edit_start_index
-                else None
-            )
-        if real_va is None:
-            real_va = handler_va.get(key) if key else None
-
-        if real_va is not None:
-            knob_edit_vas.append(real_va)
-        else:
-            knob_edit_vas.append(_alloc_nop_va())
-            n_nop_handlers += 1
-    if n_nop_handlers:
-        print(f"  WARNING: {n_nop_handlers} knob(s) using NOP_RETURN edit "
-              f"handler (each gets a unique stub VA)")
+    # Per-knob edit handlers: our generated one, or the object's own.
+    knob_edit_vas = [
+        gen_edit_va[i] if i in gen_edit_va
+        else obj_symbol_va[f"{cfg.audio_func_name}_{param.name.replace(' ', '')}_edit"]
+        for i, param in enumerate(cfg.params)
+    ]
 
     # Now that every handler has an address, write the _init that calls them and
     # point the descriptor at it instead of a NOP_RETURN. This is what stops a
@@ -1406,10 +1205,7 @@ def link(cfg: LinkerConfig) -> None:
         elif sym['shndx'] < 0xFF00 and sym['shndx'] in section_va:
             sym_addr[sym['idx']] = section_va[sym['shndx']] + sym['value']
 
-    if '__c6xabi_divf' in undefined:
-        sym_addr[undefined['__c6xabi_divf']] = TEXT_VA + DIVF_OFF
-
-    # Object-defined init shims can call the linker-selected stock/cloned
+    # Object-defined init shims can call the linker-generated
     # handlers by their ABI names. Resolve those undefined calls after the
     # descriptor VAs are known, so the shim invokes the exact same handlers
     # that the descriptor exposes to the firmware.
@@ -1437,21 +1233,11 @@ def link(cfg: LinkerConfig) -> None:
     if pic_sym_name in undefined:
         sym_addr[undefined[pic_sym_name]] = PIC_VA
 
-    # Compiler-emitted register save/restore helpers — resolve to the
-    # spliced LineSel copies if present.  Without these, any moderately
-    # complex audio function (anything that spills to stack) would link
-    # as unresolved and crash at first call.
-    for ext_name, blob_key in [
-        ('__c6xabi_push_rts', 'push_rts'),
-        ('__c6xabi_pop_rts',  'pop_rts'),
-        ('__c6xabi_call_stub','call_stub'),
-    ]:
-        if ext_name in undefined and blob_key in handler_va:
-            sym_addr[undefined[ext_name]] = handler_va[blob_key]
-
     missing = [name for name, idx in undefined.items() if idx not in sym_addr]
     if missing:   # a call to it jumps into nothing on the pedal (it froze on DJFilter's struct copy)
-        raise SystemExit(f"  ERROR: unresolved external(s): {', '.join(sorted(missing))}")
+        raise SystemExit(f"  ERROR: unresolved external(s): {', '.join(sorted(missing))} "
+                         "(the linker adds no TI run-time library; e.g. float divide "
+                         "must be written as multiply by a reciprocal)")
 
     # =====================================================================
     # Apply .text/.audio relocations
@@ -1510,13 +1296,12 @@ def link(cfg: LinkerConfig) -> None:
         coe_relocs.append((TEXT_VA + coe_reloc_off + 0x0C, RT_ABS_H16, COE_VA))
 
     DESC_TABLE_VA = DESC_VA
-    for off_in_dll, rtype, purpose in _DLL_RELA_OFFSETS:
-        file_off = DLL_OFF + off_in_dll
-        target = DESC_TABLE_VA if purpose == 'desc' else INFO_VA
-        if rtype == RT_ABS_L16:
-            _patch_abs_l16(out_text, file_off, target)
-        else:
-            _patch_abs_h16(out_text, file_off, target)
+    for key, rtype, target in [('dll_desc_lo', RT_ABS_L16, DESC_VA),
+                               ('dll_desc_hi', RT_ABS_H16, DESC_VA),
+                               ('dll_info_lo', RT_ABS_L16, INFO_VA),
+                               ('dll_info_hi', RT_ABS_H16, INFO_VA)]:
+        file_off = DLL_OFF + _ZDL_PATCH[key]
+        (_patch_abs_l16 if rtype == RT_ABS_L16 else _patch_abs_h16)(out_text, file_off, target)
         dyn_relocs.append((TEXT_VA + file_off, rtype, target))
 
     # =====================================================================
@@ -1656,11 +1441,10 @@ def link(cfg: LinkerConfig) -> None:
 
     # .c6xabi.attributes — required per SPRAB89B Ch.17. Stock effects
     # all carry one. Without it, the loader can't tell what addressing
-    # model we use and falls back to a degraded path. We splice stock
-    # Exciter's 62-byte blob verbatim (Tag_ISA=C6740, ABI_DSBT/PID/PIC
-    # all matching the bare-metal-non-DSBT model we actually produce).
-    c6xabi_path = Path(__file__).resolve().parent / "c6xabi_attributes.bin"
-    c6xabi_attrs = c6xabi_path.read_bytes()
+    # model we use and falls back to a degraded path. Same tag values the
+    # stock effects carry (Tag_ISA=C674x, wchar_t 16-bit; the TI vendor
+    # block as a TI linker writes it).
+    c6xabi_attrs = _C6XABI_ATTRIBUTES
 
     # Stock ZDL ELFs place .text at file offset 0x40 and put the program
     # header table near EOF, immediately before the section headers. Keep
