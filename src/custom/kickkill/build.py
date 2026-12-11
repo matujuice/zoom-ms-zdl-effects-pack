@@ -112,9 +112,6 @@ def main() -> None:
         dsp_cost=manifest.get("dsp_cost", 20.0),
         audio_nop=manifest.get("audio_nop", False),
         use_object_edit_handlers=False,
-        synthesize_linesel_edit_handlers=True,
-        synth_edit_start_index=2,
-        knob3_blob_path="/tmp/__nonexistent__",
     )
     link(cfg)
 

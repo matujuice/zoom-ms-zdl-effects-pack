@@ -817,8 +817,8 @@ inside the sample loop.
 
 Slots `params[5..13]` are contiguous for the 1-9 user-param range.
 Generated edit handlers must write these slots; NOP handlers render UI
-but do not update the audio parameters. The reusable macro lives in
-`src/airwindows/common/zoom_edit_handlers.h`.
+but do not update the audio parameters. The linker's generated handler
+is in `build/zdl_runtime.asm`.
 
 ### 5.4 DLL entry `Dll_<Name>` [v1-empirical]
 
@@ -900,8 +900,9 @@ void Fx_FLT_<Name>(unsigned int *ctx) { ... }
   stock effects use them, so they aren't in firmware's RTS. Either
   inline approximations (v1's `totape9_zoom.c` has `zoom_sinf`,
   `zoom_logf`, `zoom_tanf` examples) or table-lookups.
-* **`__c6xabi_divf` (float divide) IS available** — extracted from a
-  stock ZDL, ships as `build/divf_rts.bin`, gets spliced into `.text`.
+* **No `__c6xabi_divf` (float divide) or other TI run-time helpers** —
+  the linker adds none and stops on the unresolved symbol. Multiply by a
+  precomputed reciprocal instead (every pack effect already does).
 
 ## 6.1 SONAME — the `gid` trap [v1-empirical]
 

@@ -28,11 +28,9 @@ ZoomMultistompZDL/
 │   ├── zdl.py                 # ZDL container parser/writer + label patcher
 │   ├── analyze_stock_init_handlers.py  # stock init/edit callback scanner
 │   ├── find_firmware_state_offsets.py  # firmware-side state-field scanner
-│   ├── linesel_handlers.bin   # onf + knob1 + knob2 + RTS helpers (LineSel)
-│   ├── air_knob3_edit.bin     # knob3 edit handler (AIR mix_edit)
-│   ├── divf_rts.bin           # __c6xabi_divf RTS code
+│   ├── zdl_runtime.asm        # our Dll entry + onf + knob edit handlers
 │   ├── init_materialize.asm   # candidate _init that materializes params at load
-│   ├── gen_init_materialize.py  # assemble that -> byte templates in linker.py
+│   ├── gen_init_materialize.py  # assemble both -> byte templates in linker.py
 │   ├── disassemble_zdl.py     # any ZDL (ours or stock) -> dis6x listing
 │   ├── make_gallery_png.py    # dist/*.ZDL covers -> graphics/*.png
 │   └── README.md              # this file

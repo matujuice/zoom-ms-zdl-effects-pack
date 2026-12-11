@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 from build_all import RELEASE_PLUGINS
 from gen_init_materialize import _read_elf_sections
 from extract_effect_db import parse_zdl
-from linker import _init_materialize_body, _INIT_MAT_PROLOGUE, _INIT_MAT_STRIDE, _INIT_MAT_BRANCH_OFF
+from linker import _init_materialize_body, _build_edit, _INIT_MAT_PROLOGUE, _INIT_MAT_STRIDE, _INIT_MAT_BRANCH_OFF
 from zdl import Zdl
 
 
@@ -41,7 +41,8 @@ def verify():
         assert blob[start:start + len(expected)] == expected, f'{path}: init differs'
         for i, target in enumerate(targets):
             assert text['addr'] <= target < text['addr'] + text['size'], path
-            assert blob[text['offset'] + target - text['addr']:][:2] == bytes.fromhex('f731'), f'{path}: handler prologue'
+            code = _build_edit(i + 2, 20 + 4 * i)
+            assert blob[text['offset'] + target - text['addr']:][:len(code)] == code, f'{path}: knob {i + 1} handler'
             off = len(_INIT_MAT_PROLOGUE) + i*_INIT_MAT_STRIDE + _INIT_MAT_BRANCH_OFF
             ins = struct.unpack_from('<I', blob, start + off)[0]
             delta = (ins >> 7) & 0x1fffff
